@@ -21,3 +21,18 @@ export const countTo = server$(async function* (to: number) {
     yield i
   }
 })
+
+// A check before its first value fails the call, as in a function that returns
+export const countdown = server$(async function* (from: number) {
+  if (from > 10) throw new Error('Counting down from more than 10 takes too long')
+  this.cookies.set('countdown', String(from), { path: '/' })
+  for (let i = from; i >= 0; i--) yield i
+})
+
+export const getUserName = server$(function () {
+  return (this.locals.user as { name: string } | null)?.name ?? null
+})
+
+export const getVisits = server$(function () {
+  return Number(this.cookies.get('visits') ?? 0)
+})

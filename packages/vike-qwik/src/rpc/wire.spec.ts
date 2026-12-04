@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { describe, expect, test } from 'vitest'
 import { readBodyText, readFrames, writeFrames } from './wire.js'
 
@@ -98,6 +99,34 @@ describe('writeFrames()', () => {
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(produced).toBe(1)
     expect(decoder.decode((await reader.read()).value)).toBe('[2]\n')
+  })
+
+  test('an iterable failing before its first value rejects, so that the call fails instead of its response', async () => {
+    async function* values() {
+      throw new Error('Not logged in')
+    }
+    await expect(writeFrames(values(), async (value) => JSON.stringify(value))).rejects.toThrow('Not logged in')
+  })
+
+  test("each step of the iterable runs in `run`, e.g. in the request's context, its cancellation included", async () => {
+    const storage = new AsyncLocalStorage<string>()
+    const steps: (string | undefined)[] = []
+    async function* values() {
+      try {
+        for (;;) {
+          steps.push(storage.getStore())
+          yield 'tick'
+        }
+      } finally {
+        steps.push(`return in ${storage.getStore()}`)
+      }
+    }
+    const run = <T>(step: () => T) => storage.run('request', step)
+    const reader = (await writeFrames(values(), async (value) => JSON.stringify(value), run)).getReader()
+    await reader.read()
+    await reader.read()
+    await reader.cancel()
+    expect(steps).toEqual(['request', 'request', 'return in request'])
   })
 
   test("a canceled response ends the function's iterator", async () => {

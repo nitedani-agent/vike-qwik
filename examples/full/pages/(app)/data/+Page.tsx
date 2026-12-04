@@ -14,6 +14,7 @@ export default component$(() => {
           <li key={movie}>{movie}</li>
         ))}
       </ul>
+      <p id="source">From {pageContext._moviesSource}</p>
       <p id="user">{isLoggedIn ? `Logged in as ${pageContext.user?.name}` : 'Logged out'}</p>
     </>
   )

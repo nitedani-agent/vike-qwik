@@ -1,12 +1,16 @@
-import { component$, useSignal } from '@qwik.dev/core'
-import { countTo, greet } from './functions'
+import { component$, Resource, useResource$, useSignal } from '@qwik.dev/core'
+import { countdown, countTo, getUserName, getVisits, greet } from './functions'
 
 export default component$(() => {
   const greeting = useSignal('')
   const counted = useSignal<number[]>([])
+  const countedDown = useSignal('')
+  // Rendered on the server: each call is a direct one, with the page's request
+  const welcome = useResource$(async () => `${(await getUserName()) ?? 'Guest'}, ${await getVisits()} visits`)
   return (
     <>
       <h1>Server functions</h1>
+      <Resource value={welcome} onResolved={(text) => <p id="welcome">Welcome, {text}</p>} />
       <button
         type="button"
         id="greet"
@@ -29,6 +33,24 @@ export default component$(() => {
         Count to 3
       </button>
       <p id="counted">{counted.value.join(' ')}</p>
+      {[3, 11].map((from) => (
+        <button
+          key={from}
+          type="button"
+          id={`countdown-${from}`}
+          onClick$={async () => {
+            countedDown.value = ''
+            try {
+              for await (const i of await countdown(from)) countedDown.value += `${i} `
+            } catch (err) {
+              countedDown.value = String(err)
+            }
+          }}
+        >
+          Count down from {from}
+        </button>
+      ))}
+      <p id="counted-down">{countedDown.value}</p>
     </>
   )
 })

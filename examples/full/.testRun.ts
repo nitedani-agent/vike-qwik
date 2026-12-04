@@ -20,7 +20,10 @@ function testRun(cmd: `pnpm run ${'dev' | 'preview' | 'preview:static'}`) {
       // Vike's report that a hook took longer than its warning threshold, which depends on the machine's speed
       logText.includes("is slow: it's taking more than") ||
       // The status codes the tests ask for
-      (logSource === 'stderr' && /HTTP response ← \/(server-fn|forbidden|nope)\S* (403|404|405|413|415)/.test(logText)),
+      (logSource === 'stderr' && /HTTP response ← \/(server-fn|forbidden|nope)\S* (403|404|405|413|415)/.test(logText)) ||
+      // The server$() function the tests make fail: the server logs its error, the browser its 500
+      (logSource === 'stderr' && logText.includes('Counting down from more than 10 takes too long')) ||
+      (logSource === 'Browser Error' && logText.includes('the server responded with a status of 500')),
   })
 
   if (!isStatic) testServerFunctionHttp(isDev)
@@ -28,6 +31,7 @@ function testRun(cmd: `pnpm run ${'dev' | 'preview' | 'preview:static'}`) {
   testHtml(isDev, isStatic)
   testNavigation()
   testNavigateBeforeRouterStarts()
+  testRouterStart(isDev)
   testDataIsolation(isStatic)
   testStream(isStatic)
   testRenderModes()
@@ -123,6 +127,9 @@ function testHtml(isDev: boolean, isStatic: boolean) {
     expect(head).to.include('<meta name="viewport" content="width=1024">')
     expect(head).to.match(/<link (rel="canonical" href="https:\/\/example\.com\/head"|href="https:\/\/example\.com\/head" rel="canonical")>/)
     expect(head).to.include('<script>window.__headScript = "<\\/script>"</script>')
+    // +Head gets the pageContext, and <Config> sets the root's attributes
+    expect(head).to.match(/<meta (property="og:site_name" content="Vike \+ Qwik"|content="Vike \+ Qwik" property="og:site_name")>/)
+    expect(head).to.include('<div data-page="head" id="root" data-root="" data-vike-qwik-root=""')
     expect(head).to.include('<meta name="robots" content="noindex">')
     expect(head.indexOf('noindex')).to.be.below(head.indexOf('</head>'))
   })
@@ -202,6 +209,46 @@ function testNavigateBeforeRouterStarts() {
   })
 }
 
+function testRouterStart(isDev: boolean) {
+  test("Vike's router starting: a link's handler runs once, history navigation renders its page, prefetch() loads its components", async () => {
+    const analytics: string[] = []
+    const onConsole = (message: { text(): string }) => {
+      if (message.text().startsWith('[analytics]')) analytics.push(message.text())
+    }
+    page.on('console', onConsole)
+    await page.goto(getServerUrl() + '/')
+    await page.evaluate(() => ((window as any).__marker = 42))
+    await clickWhenLoaded('#about-link span')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
+    page.off('console', onConsole)
+    expect(analytics).to.deep.equal(['[analytics] Clicked the link to /about'])
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+
+    // Back to a history entry the app made before the router started
+    await page.goto(getServerUrl() + '/')
+    await page.waitForLoadState('networkidle')
+    await page.evaluate(() => {
+      ;(window as any).__marker = 42
+      history.replaceState(null, '', '/about')
+      history.pushState(null, '', '/')
+    })
+    await page.goBack()
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+
+    // The +Page of /about loads before prefetch() resolves
+    const aboutPage = isDev ? '/pages/(app)/about/+Page.tsx' : `/build/${getBundle('pages/(app)/about/+Page.tsx')}`
+    const requested: string[] = []
+    const onRequest = (request: { url(): string }) => requested.push(new URL(request.url()).pathname)
+    await page.goto(getServerUrl() + '/')
+    page.on('request', onRequest)
+    await clickWhenLoaded('#prefetch')
+    await autoRetry(async () => expect(await page.textContent('#prefetch')).to.equal('Prefetched /about'))
+    page.off('request', onRequest)
+    expect(requested).to.include(aboutPage)
+  })
+}
+
 function testDataIsolation(isStatic: boolean) {
   test("+data and passToClient: the browser gets the user's name, never their session token", async () => {
     if (!isStatic) {
@@ -217,6 +264,8 @@ function testDataIsolation(isStatic: boolean) {
     await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Data'))
     expect(await page.textContent('li:last-child')).to.equal('Return of the Jedi')
     expect(await page.textContent('#user')).to.equal(isStatic ? 'Logged out' : 'Logged in as Alice')
+    // The page's own +passToClient
+    expect(await page.textContent('#source')).to.equal('From the example data')
     expect(await page.evaluate(() => document.documentElement.outerHTML)).to.not.include(SESSION_TOKEN)
   })
 }
@@ -268,6 +317,17 @@ function testRenderModes() {
     expect(await page.textContent('#shared')).to.equal('The layout counter, read by the page: 1')
     expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
     await autoRetry(async () => expect(await page.title()).to.equal('Client-side rendered'))
+
+    // useConfig() in +onBeforeRenderClient, on the first render too
+    await page.goto(getServerUrl() + '/csr')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Rendered in the browser at /csr'))
+    expect(await page.getAttribute('html', 'lang')).to.equal(await page.evaluate(() => navigator.language))
+
+    // With Server Routing
+    await page.goto(getServerUrl() + '/mpa-csr')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Rendered in the browser at /mpa-csr'))
+    await clickWhenLoaded('#counter')
+    await autoRetry(async () => expect(await page.textContent('#counter')).to.equal('Counter 1'))
   })
 
   test('clientHooks: false and clientRouting: false: links load documents', async () => {
@@ -283,6 +343,8 @@ function testRenderModes() {
       await page.click('#counter')
       expect(await page.textContent('#counter')).to.not.equal('Counter 0')
     })
+    // The page renders again, reading usePageContext()
+    expect(await page.textContent('#clicks')).to.match(/^[1-9]\d* clicks? on \/mpa$/)
     await page.click('a[href="/about"]')
     await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
     expect(await page.evaluate(() => (window as any).__marker)).to.equal(undefined)
@@ -314,6 +376,18 @@ function testServerFunctionsInBrowser(isDev: boolean) {
     expect(await page.evaluate(() => document.cookie)).to.not.include('visits')
     await page.click('#count')
     await autoRetry(async () => expect(await page.textContent('#counted')).to.equal('1 2 3'))
+    // An async generator sets a cookie before its first value, and fails the call if it fails before it
+    await page.click('#countdown-3')
+    await autoRetry(async () => expect(await page.textContent('#counted-down')).to.equal('3 2 1 0 '))
+    expect(await page.evaluate(() => document.cookie)).to.include('countdown=3')
+    await page.click('#countdown-11')
+    await autoRetry(async () => expect(await page.textContent('#counted-down')).to.equal('Error: [vike-qwik] The server$() function failed'))
+  })
+
+  test('server$(): a direct call while the page renders on the server, after an await too', async () => {
+    const res = await fetch(getServerUrl() + '/server-fn', { headers: { cookie: `session=${SESSION_TOKEN}; visits=4` } })
+    // Without Qwik's comments between text nodes
+    expect((await res.text()).replace(/<!--[^>]*-->/g, '')).to.include('Welcome, Alice, 4 visits')
   })
 
   if (!isDev) {
@@ -379,6 +453,12 @@ async function clickWhenLoaded(selector: string) {
 
 function getColor(selector: string) {
   return page.$eval(selector, (el) => getComputedStyle(el).color)
+}
+
+// The file of a source module in the client build
+function getBundle(origin: string): string {
+  const manifest = JSON.parse(readFileSync(new URL('./dist/client/q-manifest.json', import.meta.url), 'utf-8'))
+  return Object.entries<{ origins?: string[] }>(manifest.bundles).find(([, bundle]) => bundle.origins?.includes(origin))![0]
 }
 
 function listFiles(dir: string): string[] {

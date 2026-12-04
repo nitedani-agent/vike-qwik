@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import type { PageContext } from 'vike/types'
 import { getPageContextView, getPassToClient } from './pageContextView.js'
 
@@ -37,4 +37,23 @@ test('the server has no hash: the view is the same as the one the browser hydrat
 test("passToClient flattens every config's list and leaves out the integration's own props", () => {
   const passToClient = [['user.name', { prop: 'theme', once: true }], ['_configViaHook', '_badge', 'data']]
   expect(getPassToClient(passToClient)).toEqual(['user.name', 'theme', '_badge', 'data'])
+})
+
+test("with Server Routing, the browser's view has the document's URL", () => {
+  vi.stubGlobal('location', new URL('http://localhost:3000/mpa-csr?a=1&a=2#top'))
+  try {
+    const view = getPageContextView({ pageId: '/pages/mpa-csr', routeParams: {}, isClientSide: true } as unknown as PageContext, [])
+    expect(view.urlOriginal).toBe('/mpa-csr?a=1&a=2#top')
+    expect(view.urlPathname).toBe('/mpa-csr')
+    expect(view.urlParsed).toEqual({
+      href: 'http://localhost:3000/mpa-csr?a=1&a=2#top',
+      origin: 'http://localhost:3000',
+      pathname: '/mpa-csr',
+      search: { a: '2' },
+      searchAll: { a: ['1', '2'] },
+      hash: 'top',
+    })
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

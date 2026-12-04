@@ -7,7 +7,7 @@ export default component$(() => {
   useConfig()({ title: 'Set by useConfig()' })
   return (
     <>
-      <Config description="Set by <Config>" />
+      <Config description="Set by <Config>" rootAttributes={{ 'data-page': 'head' }} />
       <Head>
         <meta name="robots" content="noindex" />
       </Head>
