@@ -32,10 +32,8 @@ type RenderRootOptions = {
 /** Renders the page into the root container: to a string, or, given `stream`, chunk by chunk as Qwik writes it */
 function renderRoot(options: RenderRootOptions, stream?: StreamWriter): Promise<string> {
   const { pageContextView, view, ssrData, nonce } = options
-  // TODO: read renderToStream()'s isStatic once Qwik sets it (it's always false in 2.0.0-rc.5; no Qwik issue yet)
-  let container: { isStatic(): boolean } | undefined
   const StaticRoot = () => {
-    container = _getContextContainer() as never
+    skipStateIfStatic(_getContextContainer())
     return jsx(VikeQwikStaticRoot, {})
   }
   const root: JSXOutput = options.isClientRouting ? jsx(VikeQwikRoot, { pageContext: pageContextView }) : jsx(StaticRoot, {})
@@ -49,46 +47,24 @@ function renderRoot(options: RenderRootOptions, stream?: StreamWriter): Promise<
     // Qwik writes the nonce on its own scripts; it never serializes its serverData
     serverData: { ...(nonce ? { nonce } : {}), vikeQwik: ssrData, vikeQwikView: view, vikeQwikPageContext: pageContextView },
   } as const
-  // A static root's state is only its page context: a page without handlers has no use for it
-  const removeUnusedState = (html: string) => (container?.isStatic() ? html.replace(STATE_SCRIPTS, '') : html)
-  if (!stream) return renderToString(root, renderOptions).then(({ html }) => removeUnusedState(html))
+  if (!stream) return renderToString(root, renderOptions).then(({ html }) => html)
   const streaming = { inOrder: { strategy: 'direct' } } as const
-  if (options.isClientRouting) return renderToStream(root, { ...renderOptions, stream, streaming }).then(() => '')
-  const tail = holdTail(stream, STATE_SCRIPTS_START)
-  return renderToStream(root, { ...renderOptions, stream: tail.writer, streaming })
-    .then(() => tail.end(removeUnusedState))
-    .then(() => '')
+  return renderToStream(root, { ...renderOptions, stream, streaming }).then(() => '')
 }
 
-// Qwik escapes `</script` in them
-const STATE_SCRIPTS = /<script type="qwik\/state"[^>]*>[\s\S]*?<\/script>(<script type="qwik\/vnode"[^>]*>[\s\S]*?<\/script>)?/
-const STATE_SCRIPTS_START = '<script type="qwik/state"'
+type SsrContainer = { isStatic(): boolean; emitStateData(): unknown; emitVNodeData(segmentId?: string): unknown }
 
-/** Passes what Qwik writes on to `stream`, but holds it from `marker` on (Qwik writes it in pieces) until `end()` */
-function holdTail(stream: StreamWriter, marker: string) {
-  let held = ''
-  let isTail = false
-  const writer: StreamWriter = {
-    write(chunk) {
-      held += chunk
-      if (isTail) return
-      const i = held.indexOf(marker)
-      isTail = i !== -1
-      const end = isTail ? i : held.length - getPartialMarkerLength(held, marker)
-      const sent = held.slice(0, end)
-      held = held.slice(end)
-      if (sent) return stream.write(sent)
-    },
+// A static root's state is only its page context: a page without handlers has no use for it, and it may not serialize (e.g. a function in +data that +title calls)
+// TODO: remove once Qwik skips the state of a container without handlers (no Qwik issue yet)
+function skipStateIfStatic(container: unknown): void {
+  const ssr = container as SsrContainer | undefined
+  if (typeof ssr?.isStatic !== 'function' || typeof ssr.emitStateData !== 'function' || typeof ssr.emitVNodeData !== 'function') {
+    throw new Error("[vike-qwik] This version of Qwik isn't supported: its SSR container has no isStatic(), emitStateData() or emitVNodeData()")
   }
-  return { writer, end: (transform: (tail: string) => string) => (held ? stream.write(transform(held)) : undefined) }
-}
-
-// The length of the end of `text` that `marker` starts with
-function getPartialMarkerLength(text: string, marker: string): number {
-  for (let length = Math.min(marker.length - 1, text.length); length > 0; length--) {
-    if (text.endsWith(marker.slice(0, length))) return length
-  }
-  return 0
+  const { emitStateData, emitVNodeData } = ssr
+  // Qwik calls them once the page is rendered, when isStatic() knows whether the page has a handler
+  ssr.emitStateData = () => (ssr.isStatic() ? undefined : emitStateData.call(ssr))
+  ssr.emitVNodeData = (segmentId) => (ssr.isStatic() ? undefined : emitVNodeData.call(ssr, segmentId))
 }
 
 const VOID_ELEMENTS = new Set(['base', 'link', 'meta'])
