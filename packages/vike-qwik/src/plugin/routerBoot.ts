@@ -7,7 +7,6 @@ import type { Plugin } from 'vite'
 
 const ENTRIES = {
   client: '/vike/dist/client/runtime-client-routing/entry.js',
-  server: '/vike/dist/client/runtime-server-routing/entry.js',
   // vike/client/router: navigate() and prefetch() start the router first
   api: '/vike/dist/client/runtime-client-routing/index.js',
   prefetch: '/vike/dist/client/runtime-client-routing/prefetch.js',
@@ -32,8 +31,7 @@ function routerBoot(): Plugin {
       // In dev, Vite adds ?v=<hash>
       const file = id.split('?')[0]!
       if (isReal(id)) return fs.readFileSync(file, 'utf-8')
-      if (file.endsWith(ENTRIES.client)) return getStub(`${file}?${REAL}`, true)
-      if (file.endsWith(ENTRIES.server)) return getStub(`${file}?${REAL}`, false)
+      if (file.endsWith(ENTRIES.client)) return getStub(`${file}?${REAL}`)
       if (file.endsWith(ENTRIES.api)) return `await globalThis.__vikeQwikBoot?.();\n${fs.readFileSync(file, 'utf-8')}`
       if (file.endsWith(ENTRIES.prefetch)) return getPrefetch(fs.readFileSync(file, 'utf-8'))
     },
@@ -44,17 +42,13 @@ function isReal(id: string): boolean {
   return new URLSearchParams(id.split('?')[1]).has(REAL)
 }
 
-// With Server Routing, a resumable page has nothing for Vike to do: links load documents
-function getStub(realEntry: string, isClientRouting: boolean): string {
+function getStub(realEntry: string): string {
   return `let booted;
 const boot = () => (booted ??= import(${JSON.stringify(realEntry)}));
 const root = document.querySelector('[data-vike-qwik-root]');
 // Without SSR, Vike's onRenderClient() mounts the page
 if (!root || !root.hasAttribute('q:container')) boot();
-${
-  !isClientRouting
-    ? ''
-    : `else {
+else {
   // The page the document shows: an app's own history.pushState() doesn't change it
   const pageUrl = location.pathname + location.search;
   const navigate = (url, options) => boot().then(() => import('vike/client/router')).then((router) => router.navigate(url, options));
@@ -86,7 +80,6 @@ ${
   document.addEventListener('click', onClick);
   window.addEventListener('popstate', onPopState);
   window.__vikeQwikBoot = () => (start(), boot());
-}`
 }`
 }
 
