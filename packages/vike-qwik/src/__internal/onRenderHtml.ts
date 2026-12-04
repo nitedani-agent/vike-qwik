@@ -53,13 +53,15 @@ async function onRenderHtml(pageContext: PageContext): Promise<ReturnType<typeof
       preloader: pageContext.config.qwik?.preloader,
       isClientRouting: isClientRuntimeLoaded !== false && pageContext.config.clientRouting !== false,
     }
+    // Qwik writes the root's tag before the components' useConfig() set theirs
+    const setRootTagAttributes = (html: string) => setTagAttributes(html, rootAttributes, getRootAttributes(pageContext))
     if (pageContext.config.stream) {
-      const htmlStream = createHtmlStream(pageContext.abortSignal)
+      const htmlStream = createHtmlStream(pageContext.abortSignal, setRootTagAttributes)
       renderRoot(options, htmlStream.writer).then(() => htmlStream.end(getTitleScript(lateTitle, nonce)), htmlStream.fail)
       await htmlStream.shellReady
       pageContext.pageHtmlStream = htmlStream.readable
     } else {
-      pageContext.pageHtmlString = await renderRoot(options)
+      pageContext.pageHtmlString = setRootTagAttributes(await renderRoot(options))
     }
   }
   await callCumulativeHooks(pageContext.config.onAfterRenderHtml, pageContext)
@@ -102,9 +104,8 @@ async function getHeadHtml(pageContext: PageContext, nonce: string | null) {
   const description = getHeadSetting<string | null>('description', pageContext)
   const image = getHeadSetting<string | null>('image', pageContext)
   const viewport = getHeadSetting<Viewport>('viewport', pageContext)
-  const view = getPageContextView(pageContext, getPassToClient(pageContext.config.passToClient))
   const heads = await Promise.all(
-    (pageContext.config.Head ?? []).map((Head) => (typeof Head === 'function' ? Head(view as any) : Head)),
+    (pageContext.config.Head ?? []).map((Head) => (typeof Head === 'function' ? Head(pageContext) : Head)),
   )
   // From here on, the components' useConfig() can only change the title
   pageContext._headAlreadySet = true
@@ -142,6 +143,20 @@ function getRootAttributes(pageContext: PageContext): Record<string, string> {
 
 function mergeTagAttributes(tagAttributesList: TagAttributes[] = []): TagAttributes {
   return Object.assign({}, ...tagAttributesList)
+}
+
+// Sets in the HTML's first tag each attribute that `after` sets differently from `before`, and removes the ones it lacks
+function setTagAttributes(html: string, before: Record<string, string>, after: Record<string, string>): string {
+  const [tag, tagName] = /^<(\w+)[^>]*>/.exec(html)!
+  let attributes = tag.slice(tagName!.length + 1, -1)
+  const changed: Record<string, string> = {}
+  for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (before[name] === after[name]) continue
+    // Qwik escapes the quotes of an attribute's value
+    attributes = attributes.replace(new RegExp(` ${name}(="[^"]*")?(?=\\s|$)`), '')
+    if (name in after) changed[name] = after[name]!
+  }
+  return `<${tagName}${getTagAttributesString(changed)}${attributes}>${html.slice(tag.length)}`
 }
 
 async function getHtmlInjections(pageContext: PageContext) {

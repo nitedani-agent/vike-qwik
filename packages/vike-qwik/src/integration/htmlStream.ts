@@ -4,9 +4,10 @@ import type { StreamWriter } from '@qwik.dev/core/internal'
 
 /**
  * The page's HTML as a Web stream, from what Qwik writes. Each time the render waits (e.g. for a useResource$()), what
- * it wrote so far is sent; the first time is `shellReady`, when the head can still take what the components set.
+ * it wrote so far is sent; the first time is `shellReady`, when the head can still take what the components set, and
+ * `getShell()` can still change what Qwik wrote.
  */
-function createHtmlStream(abortSignal: AbortSignal | undefined) {
+function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html: string) => string) {
   const encoder = new TextEncoder()
   let controller!: ReadableStreamDefaultController<Uint8Array>
   let pending = ''
@@ -31,8 +32,11 @@ function createHtmlStream(abortSignal: AbortSignal | undefined) {
     },
     new ByteLengthQueuingStrategy({ highWaterMark: 64 * 1024 }),
   )
+  let isShell = true
   const flush = () => {
     flushTimer = undefined
+    if (isShell) pending = getShell(pending)
+    isShell = false
     if (pending && !cancelled) controller.enqueue(encoder.encode(pending))
     pending = ''
     shellReady.resolve()

@@ -11,7 +11,7 @@ type PageContext = PageContextClient & PageContextInternal & { abortSignal?: Abo
 
 /** Renders the page in the browser: on client navigation, and on the first render of a page without SSR */
 async function renderClient(pageContext: PageContext, rootElement: HTMLElement): Promise<void> {
-  pageContext._headAlreadySet = pageContext.isHydration
+  pageContext._headAlreadySet = false
   await callCumulativeHooks(pageContext.config.onBeforeRenderClient, pageContext)
   const [{ renderView }, { loadView }] = await Promise.all([
     import('./qwikRuntimeClient.js'),
@@ -24,14 +24,12 @@ async function renderClient(pageContext: PageContext, rootElement: HTMLElement):
   if (pageContext.abortSignal?.aborted && !pageContext.isHydration) return
   await renderView(rootElement, pageContext, view, passToClient)
   if (pageContext.abortSignal?.aborted && !pageContext.isHydration) return
-  if (!pageContext.isHydration) {
-    applyHeadSettings(
-      getHeadSetting<string | null>('title', pageContext),
-      // As on the server: a page without lang gets the default, not the previous page's
-      getHeadSetting<string | null>('lang', pageContext) ?? null,
-      getHeadSetting<string | null>('description', pageContext),
-    )
-  }
+  applyHeadSettings(
+    getHeadSetting<string | null>('title', pageContext),
+    // As on the server: a page without lang gets the default, not the previous page's
+    getHeadSetting<string | null>('lang', pageContext) ?? null,
+    getHeadSetting<string | null>('description', pageContext),
+  )
   pageContext._headAlreadySet = true
   await callCumulativeHooks(pageContext.config.onAfterRenderClient, pageContext)
 }

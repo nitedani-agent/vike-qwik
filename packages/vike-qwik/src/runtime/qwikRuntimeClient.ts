@@ -15,31 +15,31 @@ type PageContext = PageContextClient & PageContextInternal
 /** Renders the page into the root: mounts it on the page without SSR, else changes the page in the root's existing container */
 async function renderView(rootElement: HTMLElement, pageContext: PageContext, view: View, passToClient: string[]): Promise<void> {
   const pageContextView = getPageContextView(pageContext, passToClient)
-  if (!rootElement.hasAttribute('q:container')) {
-    // @ts-ignore a script without types: it dispatches the container's events
-    await import('@qwik.dev/core/qwikloader.js')
-    await render(rootElement, jsx(VikeQwikRoot, { pageContext: pageContextView, view: noSerialize(view) }))
-    return
-  }
-  const container = _getDomContainer(rootElement) as unknown as ClientContainer
-  await _whenContainerDataReady(container as never, async () => {
-    const outlet = rootElement.querySelector('[data-vike-qwik-outlet]')
-    if (!outlet) throw new Error("[vike-qwik] The root container's outlet is missing")
-    const vNode = container.vNodeLocate(outlet)
-    const route = container.resolveContext<{ value: RouteView }>(vNode, RouteViewId)!
-    const store = container.resolveContext<PageContextQwik>(vNode, PageContextId)! as Record<string, unknown>
-    // useConfig() in the components sets the head that onRenderClient() applies after
-    clientCommit.pageContext = pageContext
-    try {
+  // useConfig() in the components sets the head that onRenderClient() applies after
+  clientCommit.pageContext = pageContext
+  try {
+    if (!rootElement.hasAttribute('q:container')) {
+      // @ts-ignore a script without types: it dispatches the container's events
+      await import('@qwik.dev/core/qwikloader.js')
+      await render(rootElement, jsx(VikeQwikRoot, { pageContext: pageContextView, view: noSerialize(view) }))
+      return
+    }
+    const container = _getDomContainer(rootElement) as unknown as ClientContainer
+    await _whenContainerDataReady(container as never, async () => {
+      const outlet = rootElement.querySelector('[data-vike-qwik-outlet]')
+      if (!outlet) throw new Error("[vike-qwik] The root container's outlet is missing")
+      const vNode = container.vNodeLocate(outlet)
+      const route = container.resolveContext<{ value: RouteView }>(vNode, RouteViewId)!
+      const store = container.resolveContext<PageContextQwik>(vNode, PageContextId)! as Record<string, unknown>
       // One commit: the components read the new page's context and render the new page in the same pass
       for (const key of Object.keys(store)) if (!(key in pageContextView)) delete store[key]
       Object.assign(store, pageContextView)
       route.value = { ...route.value, pageId: pageContext.pageId, view: noSerialize(view) }
       await _waitUntilRendered(container as never)
-    } finally {
-      clientCommit.pageContext = null
-    }
-  })
+    })
+  } finally {
+    clientCommit.pageContext = null
+  }
 }
 
 // The part of Qwik's internal client container this module uses
