@@ -17,8 +17,6 @@ const vikeQwik: Config = {
   // A resumable page loads Vike's router on its first navigation, see routerBoot
   clientRouting: true,
   hydrationCanBeAborted: true,
-  // onRenderClient() loads the Page, which Vike doesn't send to the browser; clientHooks: false makes a page HTML-only
-  clientHooks: true,
 
   meta: {
     // The browser loads the components when the page first renders there, see virtual:vike-qwik:views
@@ -26,6 +24,11 @@ const vikeQwik: Config = {
     Layout: { env: { server: true }, cumulative: true },
     Wrapper: { env: { server: true }, cumulative: true },
     ssr: { env: { config: true, server: true }, effect: ssrEffect },
+    // Vike's client loads for Client Routing, or without SSR (see ssrEffect): else Qwik resumes the page by itself
+    clientRouting: {
+      env: { server: true, client: true, config: true },
+      effect: ({ configValue }) => (configValue === true ? { clientHooks: true } : undefined),
+    },
     // The browser's usePageContext() reads it from virtual:vike-qwik:views
     passToClient: { env: { config: true, server: true } },
     stream: { env: { server: true } },

@@ -6,5 +6,7 @@ import type { ConfigEffect } from 'vike/types'
 function ssrEffect({ configDefinedAt, configValue }: Parameters<ConfigEffect>[0]): ReturnType<ConfigEffect> {
   if (typeof configValue !== 'boolean') throw new Error(`${configDefinedAt} should be a boolean`)
   const env = { server: configValue, client: false }
-  return { meta: { Page: { env }, Layout: { env }, Wrapper: { env } } }
+  const meta = { Page: { env }, Layout: { env }, Wrapper: { env } }
+  // Without SSR, Vike's client renders the page
+  return configValue ? { meta } : { meta, clientHooks: true }
 }

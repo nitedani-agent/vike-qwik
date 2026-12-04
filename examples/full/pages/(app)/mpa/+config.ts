@@ -1,6 +1,6 @@
 import type { Config } from 'vike/types'
 
-// Links load documents. Vike loads only a stub of its client, which clientHooks: false leaves out too, see /html-only
+// Links load documents, and Vike's client doesn't load: the page loads only Qwik's loader, for its handlers
 export default {
   clientRouting: false,
   title: 'MPA',

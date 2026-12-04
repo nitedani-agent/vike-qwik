@@ -3,7 +3,7 @@ export { renderRoot, renderHeadHtml, callServerFunction }
 export type { RenderRootOptions }
 
 import { inlinedQrl, jsx, type JSXOutput } from '@qwik.dev/core'
-import { _deserialize, _isJSXNode, _isQwikComponent, type StreamWriter } from '@qwik.dev/core/internal'
+import { _deserialize, _getContextContainer, _isJSXNode, _isQwikComponent, type StreamWriter } from '@qwik.dev/core/internal'
 import { _serialize } from '@qwik.dev/core/internal/serializer'
 import { renderToStream, renderToString, setServerPlatform } from '@qwik.dev/core/server'
 // @ts-ignore virtual module of vike-qwik's Vite plugin
@@ -32,9 +32,13 @@ type RenderRootOptions = {
 /** Renders the page into the root container: to a string, or, given `stream`, chunk by chunk as Qwik writes it */
 function renderRoot(options: RenderRootOptions, stream?: StreamWriter): Promise<string> {
   const { pageContextView, view, ssrData, nonce } = options
-  const root: JSXOutput = options.isClientRouting
-    ? jsx(VikeQwikRoot, { pageContext: pageContextView })
-    : jsx(VikeQwikStaticRoot, {})
+  // TODO: read renderToStream()'s isStatic once Qwik sets it (it's always false in 2.0.0-rc.5; no Qwik issue yet)
+  let container: { isStatic(): boolean } | undefined
+  const StaticRoot = () => {
+    container = _getContextContainer() as never
+    return jsx(VikeQwikStaticRoot, {})
+  }
+  const root: JSXOutput = options.isClientRouting ? jsx(VikeQwikRoot, { pageContext: pageContextView }) : jsx(StaticRoot, {})
   const renderOptions = {
     manifest,
     base: `${import.meta.env.BASE_URL}build/`,
@@ -45,8 +49,46 @@ function renderRoot(options: RenderRootOptions, stream?: StreamWriter): Promise<
     // Qwik writes the nonce on its own scripts; it never serializes its serverData
     serverData: { ...(nonce ? { nonce } : {}), vikeQwik: ssrData, vikeQwikView: view, vikeQwikPageContext: pageContextView },
   } as const
-  if (!stream) return renderToString(root, renderOptions).then(({ html }) => html)
-  return renderToStream(root, { ...renderOptions, stream, streaming: { inOrder: { strategy: 'direct' } } }).then(() => '')
+  // A static root's state is only its page context: a page without handlers has no use for it
+  const removeUnusedState = (html: string) => (container?.isStatic() ? html.replace(STATE_SCRIPTS, '') : html)
+  if (!stream) return renderToString(root, renderOptions).then(({ html }) => removeUnusedState(html))
+  const streaming = { inOrder: { strategy: 'direct' } } as const
+  if (options.isClientRouting) return renderToStream(root, { ...renderOptions, stream, streaming }).then(() => '')
+  const tail = holdTail(stream, STATE_SCRIPTS_START)
+  return renderToStream(root, { ...renderOptions, stream: tail.writer, streaming })
+    .then(() => tail.end(removeUnusedState))
+    .then(() => '')
+}
+
+// Qwik escapes `</script` in them
+const STATE_SCRIPTS = /<script type="qwik\/state"[^>]*>[\s\S]*?<\/script>(<script type="qwik\/vnode"[^>]*>[\s\S]*?<\/script>)?/
+const STATE_SCRIPTS_START = '<script type="qwik/state"'
+
+/** Passes what Qwik writes on to `stream`, but holds it from `marker` on (Qwik writes it in pieces) until `end()` */
+function holdTail(stream: StreamWriter, marker: string) {
+  let held = ''
+  let isTail = false
+  const writer: StreamWriter = {
+    write(chunk) {
+      held += chunk
+      if (isTail) return
+      const i = held.indexOf(marker)
+      isTail = i !== -1
+      const end = isTail ? i : held.length - getPartialMarkerLength(held, marker)
+      const sent = held.slice(0, end)
+      held = held.slice(end)
+      if (sent) return stream.write(sent)
+    },
+  }
+  return { writer, end: (transform: (tail: string) => string) => (held ? stream.write(transform(held)) : undefined) }
+}
+
+// The length of the end of `text` that `marker` starts with
+function getPartialMarkerLength(text: string, marker: string): number {
+  for (let length = Math.min(marker.length - 1, text.length); length > 0; length--) {
+    if (text.endsWith(marker.slice(0, length))) return length
+  }
+  return 0
 }
 
 const VOID_ELEMENTS = new Set(['base', 'link', 'meta'])

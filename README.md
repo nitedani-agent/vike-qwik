@@ -7,7 +7,7 @@
 - **Resumability**: a page's HTML carries its state, and the browser runs no component until the user interacts with one, except a `<ClientOnly>`, which renders once visible. Before that, a page loads Qwik's loader and a small stub of Vike's client.
 - **Client routing**: Vike's router loads on the first link click or back/forward navigation. A `+Layout` keeps its state and context across navigation.
   - `navigate()` and `prefetch()` from `vike/client/router` load it too.
-  - `clientRouting: false` loads each page as a new document: Vike's router never loads. `clientHooks: false` also leaves out Vike's stub, making a page HTML-only: no script, unless a component has a handler.
+  - `clientRouting: false` loads each page as a new document, and leaves out Vike's client, as `clientHooks: false` does: a page has no script, unless a component has a handler. With `ssr: false`, Vike's client renders the page, without its router.
   - `ssr: false` renders the page only in the browser.
 - **Components**: `+Page`, `+Layout` and `+Wrapper` are `component$()`s, rendering their content with `<Slot />`.
   - `usePageContext()`, `useData()` and `useConfig()` from `vike-qwik/usePageContext`, `/useData` and `/useConfig`, and `<Config>`, `<Head>` and `<ClientOnly>` from `vike-qwik/Config`, `/Head` and `/ClientOnly`, as in `vike-react`.

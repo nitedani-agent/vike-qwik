@@ -22,11 +22,10 @@ export const VikeQwikRoot = component$<{ pageContext: PageContextView; view?: No
   )
 })
 
-/** The root of a page that no client navigation renders into: with clientHooks: false or clientRouting: false. A
- * component reading props or providing a context makes Qwik send its state: doing neither, a page without handlers has
- * no script. usePageContext() reads serverData. */
+/** The root of a page that no client navigation renders into: with clientHooks: false or clientRouting: false */
 export const VikeQwikStaticRoot = component$(() => {
   const pageContext = useServerData<PageContextQwik>('vikeQwikPageContext')!
+  useContextProvider(PageContextId, pageContext)
   return <>{getViewElement(useServerData<View>('vikeQwikView'), pageContext.pageId)}</>
 })
 
