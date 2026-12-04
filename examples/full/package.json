@@ -1,0 +1,19 @@
+{
+  "name": "vike-qwik-example-full",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vike dev",
+    "build": "vike build",
+    "preview": "vike build && vike preview",
+    "preview:static": "VIKE_CONFIG='{prerender:{noExtraDir:true}}' vike build && node ./preview-static.mjs"
+  },
+  "dependencies": {
+    "@qwik.dev/core": "2.0.0-rc.5",
+    "typescript": "^7.0.2",
+    "vike": "0.4.271",
+    "vike-qwik": "^0.1.0",
+    "vite": "^8.4.1"
+  }
+}

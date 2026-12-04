@@ -1,0 +1,389 @@
+export { testRun }
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { autoRetry, editFile, editFileRevert, expect, fetchHtml, getServerUrl, page, run, test } from '@brillout/test-e2e'
+
+// The app's session cookie, see +middleware: the page shows the user's name, never the token
+const SESSION_TOKEN = 'session-token-7c1e'
+// Qwik's encoding of server$() arguments: [['Qwik']]
+const GREET_ARGS = '[4,[4,[0,"Qwik"]]]'
+
+function testRun(cmd: `pnpm run ${'dev' | 'preview' | 'preview:static'}`) {
+  const isDev = cmd === 'pnpm run dev'
+  // Pre-rendered, and served like a static host would
+  const isStatic = cmd === 'pnpm run preview:static'
+
+  run(cmd, {
+    serverIsReadyMessage: (log) => log.includes('Local:') || log.includes('ready in'),
+    // The preview commands build before they serve
+    additionalTimeout: isDev ? 0 : 60000,
+    tolerateError: ({ logSource, logText }) =>
+      // Vike's report that a hook took longer than its warning threshold, which depends on the machine's speed
+      logText.includes("is slow: it's taking more than") ||
+      // The status codes the tests ask for
+      (logSource === 'stderr' && /HTTP response ← \/(server-fn|forbidden|nope)\S* (403|404|405|413|415)/.test(logText)),
+  })
+
+  if (!isStatic) testServerFunctionHttp(isDev)
+  testResumability(isDev)
+  testHtml(isDev, isStatic)
+  testNavigation()
+  testNavigateBeforeRouterStarts()
+  testDataIsolation(isStatic)
+  testStream(isStatic)
+  testRenderModes()
+  testClientOnly()
+  if (!isStatic) testServerFunctionsInBrowser(isDev)
+  if (!isStatic) testRoutingAndErrors()
+  if (!isStatic) testCsp()
+  if (isDev) testHmr()
+}
+
+function testServerFunctionHttp(isDev: boolean) {
+  const post = (path: string, init: { body?: string; headers?: Record<string, string>; method?: string } = {}) =>
+    fetch(getServerUrl() + path, {
+      method: init.method ?? 'POST',
+      body: init.body,
+      headers: { 'content-type': 'application/qwik-json', 'sec-fetch-site': 'same-origin', ...init.headers },
+    })
+
+  // The first request the server gets: no page rendered the component declaring the function
+  if (!isDev) {
+    test('server$(): a POST before any page request calls the function', async () => {
+      const manifest = JSON.parse(readFileSync(new URL('./dist/client/q-manifest.json', import.meta.url), 'utf-8'))
+      const { hash } = Object.values<{ displayName: string; hash: string }>(manifest.symbols).find((s) => s.displayName.endsWith('_greet_server'))!
+      const res = await post(`/server-fn?qfunc=${hash}`, { body: GREET_ARGS, headers: { 'x-qrl': hash, cookie: `session=${SESSION_TOKEN}` } })
+      expect(res.status).to.equal(200)
+      expect(res.headers.get('content-type')).to.equal('application/qwik-json')
+      expect(res.headers.getSetCookie()).to.deep.equal(['visits=1; Path=/; HttpOnly; SameSite=Lax'])
+      const body = await res.text()
+      expect(body).to.include('"Hello Qwik, from the server"')
+      expect(body).to.include('"Alice"')
+    })
+  }
+
+  test('server$(): what isn\'t a call of a declared function is refused', async () => {
+    const unknown = await post('/server-fn?qfunc=unknown', { body: GREET_ARGS, headers: { 'x-qrl': 'unknown' } })
+    expect(unknown.status).to.equal(404)
+    const tooLarge = await post('/server-fn?qfunc=unknown', { body: 'x'.repeat(1024 * 1024 + 1), headers: { 'x-qrl': 'unknown' } })
+    expect(tooLarge.status).to.equal(413)
+    const get = await post('/server-fn?qfunc=unknown', { method: 'GET', headers: { 'x-qrl': 'unknown' } })
+    expect(get.status).to.equal(405)
+    const form = await post('/server-fn?qfunc=unknown', { body: 'a=b', headers: { 'x-qrl': 'unknown', 'content-type': 'application/x-www-form-urlencoded' } })
+    expect(form.status).to.equal(415)
+    const crossSite = await post('/server-fn?qfunc=unknown', { body: GREET_ARGS, headers: { 'x-qrl': 'unknown', 'sec-fetch-site': 'cross-site' } })
+    expect(crossSite.status).to.equal(403)
+  })
+}
+
+function testResumability(isDev: boolean) {
+  test('the page resumes on its first click: no Qwik core and no Vike router load before', async () => {
+    const scripts: Promise<number>[] = []
+    const onResponse = (response: { request(): { resourceType(): string }; body(): Promise<Uint8Array> }) => {
+      if (response.request().resourceType() === 'script') scripts.push(response.body().then((body) => body.length, () => 0))
+    }
+    page.on('response', onResponse)
+    await page.goto(getServerUrl() + '/')
+    await page.waitForLoadState('networkidle')
+    const bytesBeforeClick = (await Promise.all(scripts)).reduce((a, b) => a + b, 0)
+    const loadedBeforeClick = scripts.length
+    expect(await page.getAttribute('#root', 'q:container')).to.equal('paused')
+    // The loader, Vike's stub and its page entry: Qwik's core and Vike's router weigh over 150 kB
+    if (!isDev) expect(bytesBeforeClick).to.be.below(15_000)
+    await autoRetry(async () => {
+      await page.click('#counter')
+      expect(await page.textContent('#counter')).to.not.equal('Counter 0')
+    })
+    page.off('response', onResponse)
+    expect(await page.getAttribute('#root', 'q:container')).to.equal('resumed')
+    // The handler's code loads on the click
+    expect(scripts.length).to.be.above(loadedBeforeClick)
+  })
+}
+
+function testHtml(isDev: boolean, isStatic: boolean) {
+  test('the head settings, +Head and the HTML injections', async () => {
+    const html = await fetchHtml('/')
+    expect(html).to.include('<html data-html="" lang="en">')
+    expect(html).to.include('<body data-body="" data-quoted="&quot;><b>&amp;amp;">')
+    expect(html).to.include('<div id="root" data-root="" data-vike-qwik-root="" q:container="paused"')
+    expect(html).to.include('<title>Vike + Qwik</title><meta property="og:title" content="Vike + Qwik" />')
+    expect(html).to.include('<meta name="description" content="A demo of Vike with Qwik" />')
+    expect(html).to.include('<meta name="viewport" content="width=device-width,initial-scale=1">')
+    expect(html).to.include('<link rel="icon" href="/favicon.svg" />')
+    expect(html).to.include('<meta name="generator" content="vike-qwik">')
+    for (const injection of ['headHtmlBegin', 'headHtmlEnd', 'bodyHtmlBegin', 'bodyHtmlEnd']) expect(html).to.include(`<!-- ${injection} -->`)
+    expect(html.indexOf('<!-- headHtmlBegin -->')).to.be.below(html.indexOf('<title>'))
+    expect(html.indexOf('<!-- headHtmlEnd -->')).to.be.below(html.indexOf('</head>'))
+
+    const head = await fetchHtml('/head')
+    // useConfig() and <Config> in components, +Head, <Head>, +image and +viewport
+    expect(head).to.include('<title>Set by useConfig()</title>')
+    expect(head).to.include('<meta name="description" content="Set by &lt;Config&gt;" />')
+    expect(head).to.include('<meta property="og:image" content="/og.png"><meta name="twitter:card" content="summary_large_image">')
+    expect(head).to.include('<meta name="viewport" content="width=1024">')
+    expect(head).to.match(/<link (rel="canonical" href="https:\/\/example\.com\/head"|href="https:\/\/example\.com\/head" rel="canonical")>/)
+    expect(head).to.include('<script>window.__headScript = "<\\/script>"</script>')
+    expect(head).to.include('<meta name="robots" content="noindex">')
+    expect(head.indexOf('noindex')).to.be.below(head.indexOf('</head>'))
+  })
+
+  test('an HTML-only page has no script', async () => {
+    const html = await fetchHtml('/html-only')
+    expect(html).to.include('>HTML only</h1>')
+    if (isDev) {
+      // Dev adds the scripts of Vite's and Qwik's hot updates, but not the page's client
+      expect(html).to.not.match(/<script[^>]* src="(?!\/@vite\/client"|\/@id\/@qwik-hmr-bridge")/)
+    } else {
+      expect(html).to.not.include('<script')
+    }
+  })
+}
+
+function testNavigation() {
+  test('client navigation: the layout keeps its state and context, the head and the CSS follow the page', async () => {
+    await page.goto(getServerUrl() + '/')
+    await page.evaluate(() => ((window as any).__marker = 42))
+    await clickWhenLoaded('#layout-counter')
+    await autoRetry(async () => expect(await page.textContent('#layout-counter')).to.equal('Layout counter 1'))
+    expect(await page.textContent('#shared')).to.equal('The layout counter, read by the page: 1')
+    expect(await getColor('h1')).to.equal('rgb(10, 20, 30)')
+
+    await page.click('a[href="/about"]')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+    expect(await page.textContent('#layout-counter')).to.equal('Layout counter 1')
+    expect(await page.textContent('#shared')).to.equal('The layout counter, read by the page: 1')
+    expect(await getColor('h1')).to.equal('rgb(87, 67, 45)')
+    await autoRetry(async () => expect(await page.title()).to.equal('About'))
+    expect(await page.getAttribute('html', 'lang')).to.equal('fr')
+    expect(await page.getAttribute('meta[name="description"]', 'content')).to.equal('About vike-qwik')
+
+    await page.click('#layout-counter')
+    await autoRetry(async () => expect(await page.textContent('#shared')).to.equal('The layout counter, read by the page: 2'))
+
+    await page.goBack()
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Welcome'))
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+    expect(await page.textContent('#layout-counter')).to.equal('Layout counter 2')
+    expect(await getColor('h1')).to.equal('rgb(10, 20, 30)')
+    await autoRetry(async () => expect(await page.title()).to.equal('Vike + Qwik'))
+    expect(await page.getAttribute('html', 'lang')).to.equal('en')
+    expect(await page.getAttribute('meta[name="description"]', 'content')).to.equal('A demo of Vike with Qwik')
+
+    await page.goForward()
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
+    await page.goBack()
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Welcome'))
+
+    // navigate() awaited in a handler
+    await page.click('#navigate')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+    expect(await page.textContent('#layout-counter')).to.equal('Layout counter 2')
+
+    // A page setting `description: null` removes it
+    await page.click('a[href="/no-description"]')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('No description'))
+    await autoRetry(async () => expect(await page.title()).to.equal('No description'))
+    expect(await page.locator('meta[name="description"]').count()).to.equal(0)
+    expect(await page.locator('meta[property="og:description"]').count()).to.equal(0)
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+  })
+}
+
+function testNavigateBeforeRouterStarts() {
+  test("navigate() in the first handler that runs starts Vike's router", async () => {
+    await page.goto(getServerUrl() + '/')
+    await page.evaluate(() => ((window as any).__marker = 42))
+    await clickWhenLoaded('#navigate')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+    expect(await getColor('h1')).to.equal('rgb(87, 67, 45)')
+  })
+}
+
+function testDataIsolation(isStatic: boolean) {
+  test("+data and passToClient: the browser gets the user's name, never their session token", async () => {
+    if (!isStatic) {
+      const res = await fetch(getServerUrl() + '/data', { headers: { cookie: `session=${SESSION_TOKEN}` } })
+      const html = await res.text()
+      expect(html).to.include('Logged in as Alice')
+      expect(html).to.include('Return of the Jedi')
+      expect(html).to.not.include(SESSION_TOKEN)
+    }
+    await page.context().addCookies([{ name: 'session', value: SESSION_TOKEN, url: getServerUrl() }])
+    await page.goto(getServerUrl() + '/')
+    await page.click('a[href="/data"]')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Data'))
+    expect(await page.textContent('li:last-child')).to.equal('Return of the Jedi')
+    expect(await page.textContent('#user')).to.equal(isStatic ? 'Logged out' : 'Logged in as Alice')
+    expect(await page.evaluate(() => document.documentElement.outerHTML)).to.not.include(SESSION_TOKEN)
+  })
+}
+
+function testStream(isStatic: boolean) {
+  test('+stream: what comes before a pending resource arrives before it resolves', async () => {
+    if (!isStatic) {
+      const res = await fetch(getServerUrl() + '/stream')
+      const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+      let html = ''
+      let beforeAt: number | undefined
+      let resolvedAt: number | undefined
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        html += value
+        if (beforeAt === undefined && html.includes('id="before"')) beforeAt = Date.now()
+        if (resolvedAt === undefined && html.includes('id="resolved"')) resolvedAt = Date.now()
+      }
+      expect(html.indexOf('<title>Stream</title>')).to.be.above(0)
+      // The resource takes 1.5 s
+      expect(resolvedAt! - beforeAt!).to.be.above(1000)
+      expect(html).to.include('<script>document.title = "Stream resolved"</script>')
+      expect(html.trimEnd().endsWith('</html>')).to.equal(true)
+    }
+    await page.goto(getServerUrl() + '/stream')
+    expect(await page.textContent('#resolved')).to.equal('Resolved')
+    expect(await page.title()).to.equal('Stream resolved')
+  })
+}
+
+function testRenderModes() {
+  test('ssr: false renders in the browser, on a first load and on client navigation in both directions', async () => {
+    const html = await fetchHtml('/csr')
+    expect(html).to.include('<div id="root" data-root="" data-vike-qwik-root=""></div>')
+    expect(html).to.include('<title>Client-side rendered</title>')
+    await page.goto(getServerUrl() + '/csr')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Rendered in the browser at /csr'))
+    await clickWhenLoaded('#counter')
+    await autoRetry(async () => expect(await page.textContent('#counter')).to.equal('Counter 1'))
+    await page.click('#layout-counter')
+    await autoRetry(async () => expect(await page.textContent('#shared')).to.equal('The layout counter, read by the page: 1'))
+    await page.evaluate(() => ((window as any).__marker = 42))
+    await page.click('a[href="/about"]')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
+    expect(await page.textContent('#shared')).to.equal('The layout counter, read by the page: 1')
+    await page.click('a[href="/csr"]')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Rendered in the browser at /csr'))
+    expect(await page.textContent('#shared')).to.equal('The layout counter, read by the page: 1')
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+    await autoRetry(async () => expect(await page.title()).to.equal('Client-side rendered'))
+  })
+
+  test('clientHooks: false and clientRouting: false: links load documents', async () => {
+    await page.goto(getServerUrl() + '/')
+    await page.evaluate(() => ((window as any).__marker = 42))
+    await page.click('a[href="/html-only"]')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('HTML only'))
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(undefined)
+
+    await page.goto(getServerUrl() + '/mpa')
+    await page.evaluate(() => ((window as any).__marker = 42))
+    await autoRetry(async () => {
+      await page.click('#counter')
+      expect(await page.textContent('#counter')).to.not.equal('Counter 0')
+    })
+    await page.click('a[href="/about"]')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(undefined)
+  })
+}
+
+function testClientOnly() {
+  test('<ClientOnly>: the server renders the fallback, the browser loads the browser-only module', async () => {
+    const html = await fetchHtml('/client-only')
+    expect(html).to.include('Loading the browser-only widget…')
+    expect(html).to.not.include('browser-only">')
+    await page.goto(getServerUrl() + '/client-only')
+    await autoRetry(async () => expect(await page.textContent('#browser-only')).to.equal('Rendered in a window with a width'))
+    expect(await page.locator('#fallback').count()).to.equal(0)
+  })
+}
+
+function testServerFunctionsInBrowser(isDev: boolean) {
+  test('server$(): a call reads and sets cookies, and streams an async generator', async () => {
+    await page.goto(getServerUrl() + '/server-fn')
+    await autoRetry(async () => {
+      await page.click('#greet')
+      expect(await page.textContent('#greeting')).to.match(/^Hello Qwik, from the server \(visit \d+, Alice\)$/)
+    })
+    const visits = Number(/visit (\d+)/.exec((await page.textContent('#greeting'))!)![1])
+    await page.click('#greet')
+    await autoRetry(async () => expect(await page.textContent('#greeting')).to.include(`(visit ${visits + 1}, Alice)`))
+    // HttpOnly
+    expect(await page.evaluate(() => document.cookie)).to.not.include('visits')
+    await page.click('#count')
+    await autoRetry(async () => expect(await page.textContent('#counted')).to.equal('1 2 3'))
+  })
+
+  if (!isDev) {
+    test("server$(): the browser's bundles have neither the function's code nor what it reads", () => {
+      const files = listFiles(new URL('./dist/client', import.meta.url).pathname)
+      expect(files.length).to.be.above(10)
+      for (const file of files) expect(readFileSync(file, 'utf-8')).to.not.include('server-only-secret-3f9a')
+    })
+  }
+}
+
+function testRoutingAndErrors() {
+  test('+guard: throw redirect() and throw render(), and the error page', async () => {
+    const redirected = await fetch(getServerUrl() + '/guarded', { redirect: 'manual' })
+    expect(redirected.status).to.equal(302)
+    expect(redirected.headers.get('location')).to.equal('/')
+    expect((await fetch(getServerUrl() + '/guarded', { headers: { cookie: 'allowed=1' } })).status).to.equal(200)
+    const forbidden = await fetch(getServerUrl() + '/forbidden')
+    expect(forbidden.status).to.equal(403)
+    expect(await forbidden.text()).to.match(/<p[^>]* id="abort-reason"[^>]*>Only admins can see this page<\/p>/)
+    const notFound = await fetch(getServerUrl() + '/nope')
+    expect(notFound.status).to.equal(404)
+    expect(await notFound.text()).to.include('>Page not found</h1>')
+  })
+}
+
+function testCsp() {
+  test("csp.nonce: every script has the response's nonce, and the page runs under the policy", async () => {
+    const res = await fetch(getServerUrl() + '/csp')
+    const policy = res.headers.get('content-security-policy')!
+    const nonce = /'nonce-([^']+)'/.exec(policy)![1]!
+    const html = await res.text()
+    const scripts = html.match(/<script\b[^>]*>/g)!
+    expect(scripts.length).to.be.above(2)
+    // Qwik's state and vnode data aren't scripts the browser runs
+    for (const script of scripts.filter((s) => !/type="qwik\//.test(s))) expect(script).to.include(`nonce="${nonce}"`)
+    await page.goto(getServerUrl() + '/csp')
+    await autoRetry(async () => {
+      await page.click('#counter')
+      expect(await page.textContent('#counter')).to.not.equal('Counter 0')
+    })
+  })
+}
+
+function testHmr() {
+  test('HMR: an edited component updates without a reload', async () => {
+    await page.goto(getServerUrl() + '/')
+    await page.evaluate(() => ((window as any).__marker = 42))
+    editFile('./pages/(app)/index/+Page.tsx', (s) => s.replace('<h1>Welcome</h1>', '<h1>Welcome, edited</h1>'))
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Welcome, edited'))
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+    expect(await fetchHtml('/')).to.include('>Welcome, edited</h1>')
+    editFileRevert()
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Welcome'))
+  })
+}
+
+// Qwik's loader is a module script: a click before it ran is lost
+async function clickWhenLoaded(selector: string) {
+  await page.waitForLoadState('networkidle')
+  await page.click(selector)
+}
+
+function getColor(selector: string) {
+  return page.$eval(selector, (el) => getComputedStyle(el).color)
+}
+
+function listFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = `${dir}/${name}`
+    return statSync(path).isDirectory() ? listFiles(path) : [path]
+  })
+}
