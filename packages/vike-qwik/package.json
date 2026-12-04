@@ -64,6 +64,10 @@
       "types": "./lib/qwik/clientCommit.d.ts",
       "default": "./lib/clientCommit.qwik.mjs"
     },
+    "./__internal/requestContextStorage": {
+      "types": "./lib/qwik/requestContextStorage.d.ts",
+      "default": "./lib/requestContextStorage.qwik.mjs"
+    },
     "./__internal/onRenderHtml": {
       "types": "./dist/__internal/onRenderHtml.d.ts",
       "default": "./dist/__internal/onRenderHtml.js"

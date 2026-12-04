@@ -33,7 +33,7 @@ async function serverFunctionMiddleware(request: Request, context: Record<string
   const hash = url.searchParams.get(QFN_KEY)
   if (hash === null) return
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST' } })
-  if (request.headers.get('content-type')?.split(';')[0]!.trim() !== QWIK_JSON) return new Response(null, { status: 415 })
+  if (request.headers.get('content-type')?.split(';')[0]!.trim().toLowerCase() !== QWIK_JSON) return new Response(null, { status: 415 })
   if (request.headers.get('x-qrl') !== hash) return new Response(null, { status: 400 })
   if (isCrossSite(request, url)) return new Response(null, { status: 403 })
   const body = await readBodyText(request, BODY_SIZE_LIMIT)
@@ -59,5 +59,11 @@ function isCrossSite(request: Request, url: URL): boolean {
   const site = request.headers.get('sec-fetch-site')
   if (site) return site !== 'same-origin'
   const origin = request.headers.get('origin')
-  return !!origin && new URL(origin).host !== (request.headers.get('host') ?? url.host)
+  if (!origin) return false
+  try {
+    return new URL(origin).host !== (request.headers.get('host') ?? url.host)
+  } catch {
+    // e.g. `Origin: null`, which a browser sends for a sandboxed document
+    return true
+  }
 }

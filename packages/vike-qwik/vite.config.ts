@@ -14,6 +14,7 @@ export default defineConfig({
         VikeQwikRoot: 'src/qwik/VikeQwikRoot.tsx',
         context: 'src/qwik/context.ts',
         clientCommit: 'src/qwik/clientCommit.ts',
+        requestContextStorage: 'src/qwik/requestContextStorage.ts',
         usePageContext: 'src/qwik/usePageContext.ts',
         useData: 'src/qwik/useData.ts',
         useConfig: 'src/qwik/useConfig.ts',

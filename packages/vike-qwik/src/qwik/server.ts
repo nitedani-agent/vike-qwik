@@ -5,6 +5,7 @@ import { _serialize } from '@qwik.dev/core/internal/serializer'
 import type { RequestContext } from '../rpc/requestContext.js'
 import { QFN_KEY, QWIK_JSON, QWIK_JSON_STREAM, readFrames } from '../rpc/wire.js'
 import type { SsrData } from '../types/SsrData.js'
+import { getCurrentRequestContext } from './requestContextStorage.js'
 
 export type { RequestContext } from '../rpc/requestContext.js'
 export type { CookieOptions, Cookies } from '../rpc/cookies.js'
@@ -27,9 +28,11 @@ export function serverQrl<T extends ServerFunction>(qrl: QRL<T>): ServerQRL<T> {
   return $(async function (this: unknown, ...args: unknown[]) {
     const signal = args[0] instanceof AbortSignal ? (args.shift() as AbortSignal) : undefined
     if (isServer) {
-      // While a page renders: a direct call, with the page's request
-      const requestContext = useServerData<SsrData>('vikeQwik')?.requestContext
-      if (!requestContext) throw new Error('[vike-qwik] A server$() function called on the server runs only while a page renders')
+      // While a page renders, or in a server$() call: a direct call, with its request
+      const requestContext = getCurrentRequestContext() ?? useServerData<SsrData>('vikeQwik')?.requestContext
+      if (!requestContext) {
+        throw new Error('[vike-qwik] A server$() function called on the server runs only while a page renders, or in another server$() function')
+      }
       return qrl.apply(requestContext, args as Parameters<T>)
     }
     const hash = qrl.getHash()

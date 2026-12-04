@@ -11,6 +11,7 @@ import { manifest } from 'virtual:vike-qwik:manifest'
 import { VikeQwikRoot, VikeQwikStaticRoot } from 'vike-qwik/__internal/VikeQwikRoot'
 import type { View } from '../qwik/context.js'
 import type { PageContextView } from '../integration/pageContextView.js'
+import { runWithRequestContext } from 'vike-qwik/__internal/requestContextStorage'
 import type { RequestContext } from '../rpc/requestContext.js'
 import { QWIK_JSON, QWIK_JSON_STREAM, writeFrames } from '../rpc/wire.js'
 import type { SsrData } from '../types/SsrData.js'
@@ -112,15 +113,17 @@ async function callServerFunction(
   // The registry the function's module filled when it loaded
   await setServerPlatform(manifest)
   const qrl = inlinedQrl<(...args: unknown[]) => unknown>(null, hash, data.slice(1))
+  const run = <T>(step: () => T) => runWithRequestContext(requestContext, step)
   let result: unknown
   try {
-    result = await qrl.apply(requestContext, (data[0] as unknown[] | undefined) ?? [])
+    result = await run(() => qrl.apply(requestContext, (data[0] as unknown[] | undefined) ?? []))
+    // Settling its first value before answering, a streamed function failing before it fails the call too
+    if (isAsyncIterable(result)) return { status: 200, contentType: QWIK_JSON_STREAM, body: await writeFrames(result, _serialize, run) }
   } catch (err) {
     console.error(err)
     // The cause stays in the server's log
     return { status: 500, contentType: QWIK_JSON, body: await _serialize(new Error('[vike-qwik] The server$() function failed')) }
   }
-  if (isAsyncIterable(result)) return { status: 200, contentType: QWIK_JSON_STREAM, body: writeFrames(result, _serialize) }
   return { status: 200, contentType: QWIK_JSON, body: await _serialize(result) }
 }
 

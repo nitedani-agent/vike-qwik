@@ -58,22 +58,28 @@ export async function* readFrames(body: ReadableStream<Uint8Array>, signal?: Abo
   }
 }
 
-/** A text/qwik-json-stream body of the iterable's values, each serialized on a line of its own */
-export function writeFrames(
+/**
+ * A text/qwik-json-stream body of the iterable's values, each serialized on a line of its own. It settles once the
+ * first value does, so that an iterable failing before it rejects. `run` runs each step of the iterable.
+ */
+export async function writeFrames(
   iterable: AsyncIterable<unknown>,
   serialize: (value: unknown) => Promise<string>,
-): ReadableStream<Uint8Array> {
+  run: <T>(step: () => T) => T = (step) => step(),
+): Promise<ReadableStream<Uint8Array>> {
   const encoder = new TextEncoder()
   const iterator = iterable[Symbol.asyncIterator]()
+  let first: IteratorResult<unknown> | undefined = await run(() => iterator.next())
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
-        const { done, value } = await iterator.next()
+        const { done, value } = first ?? (await run(() => iterator.next()))
+        first = undefined
         if (done) controller.close()
         else controller.enqueue(encoder.encode(`${await serialize(value)}\n`))
       },
       async cancel() {
-        await iterator.return?.()
+        await run(() => iterator.return?.())
       },
     },
     { highWaterMark: 0 },

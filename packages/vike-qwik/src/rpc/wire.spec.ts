@@ -92,7 +92,7 @@ describe('writeFrames()', () => {
         yield value
       }
     }
-    const reader = writeFrames(values(), async (value) => JSON.stringify([value])).getReader()
+    const reader = (await writeFrames(values(), async (value) => JSON.stringify([value]))).getReader()
     const decoder = new TextDecoder()
     expect(decoder.decode((await reader.read()).value)).toBe('[1]\n')
     await new Promise((resolve) => setTimeout(resolve, 10))
@@ -109,7 +109,7 @@ describe('writeFrames()', () => {
         finalized = true
       }
     }
-    const reader = writeFrames(values(), async (value) => JSON.stringify(value)).getReader()
+    const reader = (await writeFrames(values(), async (value) => JSON.stringify(value))).getReader()
     await reader.read()
     await reader.cancel()
     expect(finalized).toBe(true)
