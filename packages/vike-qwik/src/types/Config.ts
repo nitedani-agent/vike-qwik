@@ -86,10 +86,10 @@ export type HtmlInjection = string | ((pageContext: PageContextServer) => string
 export type QwikOptions = {
   /**
    * Qwik's preloader, which fetches the handlers a page may run while the browser is idle. Off by default, so a page
-   * fetches no JavaScript before its first interaction.
+   * fetches no handler or page chunk before its first interaction.
    */
   preloader?: false | { ssrPreloads?: number; maxIdlePreloads?: number }
-  /** Qwik's experimental features, passed to `qwikVite()`, e.g. `['preventNavigate']`. */
+  /** Qwik's experimental features, passed to `qwikVite()`, e.g. `['each']`. */
   experimental?: string[]
 }
 

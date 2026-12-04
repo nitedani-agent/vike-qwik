@@ -4,10 +4,10 @@
 
 ## Features
 
-- **Resumability**: a page's HTML carries its state, and the browser runs no component until the user interacts with one. Before that, a page loads Qwik's loader and a small stub of Vike's client.
+- **Resumability**: a page's HTML carries its state, and the browser runs no component until the user interacts with one, except a `<ClientOnly>`, which renders once visible. Before that, a page loads Qwik's loader and a small stub of Vike's client.
 - **Client routing**: Vike's router loads on the first link click or back/forward navigation. A `+Layout` keeps its state and context across navigation.
   - `navigate()` and `prefetch()` from `vike/client/router` load it too.
-  - `clientRouting: false` loads each page as a new document, and `clientHooks: false` makes a page HTML-only: no script, unless a component has a handler.
+  - `clientRouting: false` loads each page as a new document: Vike's router never loads. `clientHooks: false` also leaves out Vike's stub, making a page HTML-only: no script, unless a component has a handler.
   - `ssr: false` renders the page only in the browser.
 - **Components**: `+Page`, `+Layout` and `+Wrapper` are `component$()`s, rendering their content with `<Slot />`.
   - `usePageContext()`, `useData()` and `useConfig()` from `vike-qwik/usePageContext`, `/useData` and `/useConfig`, and `<Config>`, `<Head>` and `<ClientOnly>` from `vike-qwik/Config`, `/Head` and `/ClientOnly`, as in `vike-react`.
@@ -24,7 +24,7 @@
     ```
   - An async generator streams its values to the browser. An `AbortSignal` as first argument cancels the call.
   - Its code and what it reads stay on the server: the browser's bundle has a stub calling it.
-  - A call is a `POST` to the page's URL: a body over 1 MB gets a 413, a cross-site call a 403. `guard()` doesn't protect it: check authorization in the function.
+  - A call is a `POST` to the page's URL: a body over 1 MiB gets a 413, a cross-site call a 403. `guard()` doesn't protect it: check authorization in the function.
   - It needs a server, so a [prerendered](https://vike.dev/prerender) page can't call one.
 - **`pageContext.cookies`**: `get(name)`, `getAll()`, `has(name)`, `set(name, value, options)` and `delete(name, options)`, in hooks such as `guard()` and `data()`, and as `this.cookies` in `server$()`.
 - **Head settings**: [`+title`](https://vike.dev/title), [`+description`](https://vike.dev/description), [`+lang`](https://vike.dev/lang), [`+image`](https://vike.dev/image), [`+viewport`](https://vike.dev/viewport), [`+favicon`](https://vike.dev/favicon), [`+Head`](https://vike.dev/Head), [`+htmlAttributes`](https://vike.dev/htmlAttributes), [`+bodyAttributes`](https://vike.dev/bodyAttributes), [`+rootAttributes`](https://vike.dev/rootAttributes), [`+headHtmlBegin`](https://vike.dev/headHtmlBegin), [`+headHtmlEnd`](https://vike.dev/headHtmlEnd), [`+bodyHtmlBegin`](https://vike.dev/bodyHtmlBegin) and [`+bodyHtmlEnd`](https://vike.dev/bodyHtmlEnd), as in `vike-react`.
