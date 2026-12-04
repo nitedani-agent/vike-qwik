@@ -122,11 +122,11 @@ async function getHeadHtml(pageContext: PageContext, nonce: string | null) {
     .map((head) => renderHeadHtml(head as JSXOutput, nonce))
     .join('\n')
   const nonceAttr = nonce ? ` nonce="${nonce}"` : ''
-  return escapeInject`${!title ? '' : escapeInject`<title>${title}</title><meta property="og:title" content="${title}" />`}
+  return escapeInject`${!title ? '' : escapeInject`<title>${title}</title><meta property="og:title" content="${title}" data-vike-qwik />`}
     ${dangerouslySkipEscape(getViewportTag(viewport))}
     ${dangerouslySkipEscape(headElementsHtml)}
     ${!favicon ? '' : escapeInject`<link rel="icon" href="${favicon}" />`}
-    ${!description ? '' : escapeInject`<meta name="description" content="${description}" /><meta property="og:description" content="${description}" />`}
+    ${!description ? '' : escapeInject`<meta name="description" content="${description}" data-vike-qwik /><meta property="og:description" content="${description}" data-vike-qwik />`}
     ${!image ? '' : escapeInject`<meta property="og:image" content="${image}"><meta name="twitter:card" content="summary_large_image">`}
     ${
       // Qwik's hot updates, see https://qwik.dev/docs/advanced/vite/

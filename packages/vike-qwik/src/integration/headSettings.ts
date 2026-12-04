@@ -19,8 +19,9 @@ function applyHeadSettings(title: Value, lang: Value, description: Value): void 
   }
 }
 
+// Only the tags the settings render: the same tags of +Head stay
 function setMetaTag(attrName: 'name' | 'property', attrValue: string, content: string | null): void {
-  let tag = document.head.querySelector<HTMLMetaElement>(`meta[${attrName}="${attrValue}"]`)
+  let tag = document.head.querySelector<HTMLMetaElement>(`meta[${attrName}="${attrValue}"][data-vike-qwik]`)
   if (!content) {
     tag?.remove()
     return
@@ -28,6 +29,7 @@ function setMetaTag(attrName: 'name' | 'property', attrValue: string, content: s
   if (!tag) {
     tag = document.createElement('meta')
     tag.setAttribute(attrName, attrValue)
+    tag.setAttribute('data-vike-qwik', '')
     document.head.appendChild(tag)
   }
   tag.content = content

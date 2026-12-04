@@ -86,8 +86,14 @@ export async function writeFrames(
           isSuspended = true
           frame = await serialize(value)
         } catch (err) {
-          // The value doesn't serialize: the iterable, suspended at it, runs its finally blocks
-          if (isSuspended) await run(() => iterator.return?.())?.catch(console.error)
+          // The value doesn't serialize: the iterable, suspended at it, runs its finally blocks while the error frame goes out
+          if (isSuspended) {
+            try {
+              void run(() => iterator.return?.())?.catch(console.error)
+            } catch (cleanupErr) {
+              console.error(cleanupErr)
+            }
+          }
           if (!onError) throw err
           controller.enqueue(encoder.encode(`${ERROR_FRAME_PREFIX}${await onError(err)}\n`))
           return controller.close()
