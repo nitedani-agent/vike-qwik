@@ -3,7 +3,7 @@ import { _deserialize, _getContextHostElement, _regInlinedQrl } from '@qwik.dev/
 import { isServer } from '@qwik.dev/core/build'
 import { _serialize } from '@qwik.dev/core/internal/serializer'
 import type { RequestContext } from '../rpc/requestContext.js'
-import { QFN_KEY, QWIK_JSON, QWIK_JSON_STREAM, readFrames } from '../rpc/wire.js'
+import { ERROR_FRAME_PREFIX, QFN_KEY, QWIK_JSON, QWIK_JSON_STREAM, readFrames } from '../rpc/wire.js'
 import type { SsrData } from '../types/SsrData.js'
 import { getCurrentRequestContext } from './requestContextStorage.js'
 
@@ -63,7 +63,10 @@ async function readResponse(res: Response, signal: AbortSignal | undefined): Pro
   if (res.ok && contentType === QWIK_JSON_STREAM && res.body) {
     const body = res.body
     return (async function* () {
-      for await (const frame of readFrames(body, signal)) yield await _deserialize(frame)
+      for await (const frame of readFrames(body, signal)) {
+        if (frame.startsWith(ERROR_FRAME_PREFIX)) throw await _deserialize(frame.slice(ERROR_FRAME_PREFIX.length))
+        yield await _deserialize(frame)
+      }
     })()
   }
   if (contentType === QWIK_JSON) {

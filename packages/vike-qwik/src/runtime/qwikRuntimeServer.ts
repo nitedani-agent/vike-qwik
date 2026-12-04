@@ -156,15 +156,20 @@ async function callServerFunction(
   await setServerPlatform(manifest)
   const qrl = inlinedQrl<(...args: unknown[]) => unknown>(null, hash, data.slice(1))
   const run = <T>(step: () => T) => runWithRequestContext(requestContext, step)
+  const onError = (err: unknown) => {
+    console.error(err)
+    // The cause stays in the server's log
+    return _serialize(new Error('[vike-qwik] The server$() function failed'))
+  }
   let result: unknown
   try {
     result = await run(() => qrl.apply(requestContext, (data[0] as unknown[] | undefined) ?? []))
     // Settling its first value before answering, a streamed function failing before it fails the call too
-    if (isAsyncIterable(result)) return { status: 200, contentType: QWIK_JSON_STREAM, body: await writeFrames(result, _serialize, run) }
+    if (isAsyncIterable(result)) {
+      return { status: 200, contentType: QWIK_JSON_STREAM, body: await writeFrames(result, _serialize, run, onError) }
+    }
   } catch (err) {
-    console.error(err)
-    // The cause stays in the server's log
-    return { status: 500, contentType: QWIK_JSON, body: await _serialize(new Error('[vike-qwik] The server$() function failed')) }
+    return { status: 500, contentType: QWIK_JSON, body: await onError(err) }
   }
   return { status: 200, contentType: QWIK_JSON, body: await _serialize(result) }
 }

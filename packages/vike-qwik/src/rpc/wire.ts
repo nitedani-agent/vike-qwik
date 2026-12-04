@@ -3,6 +3,8 @@ export const QFN_KEY = 'qfunc'
 export const QWIK_JSON = 'application/qwik-json'
 export const QWIK_JSON_STREAM = 'text/qwik-json-stream'
 export const BODY_SIZE_LIMIT = 1024 * 1024
+/** Starts the last frame of a text/qwik-json-stream body whose iterable failed: the failure, serialized */
+export const ERROR_FRAME_PREFIX = '\0'
 
 /** The request's body as text, or null once it is over `limit` bytes: reads no further than that */
 export async function readBodyText(request: Request, limit: number): Promise<string | null> {
@@ -60,12 +62,14 @@ export async function* readFrames(body: ReadableStream<Uint8Array>, signal?: Abo
 
 /**
  * A text/qwik-json-stream body of the iterable's values, each serialized on a line of its own. It settles once the
- * first value does, so that an iterable failing before it rejects. `run` runs each step of the iterable.
+ * first value does, so that an iterable failing before it rejects. `run` runs each step of the iterable. A later
+ * failure ends the body with the frame `onError` returns, so that the response still ends cleanly.
  */
 export async function writeFrames(
   iterable: AsyncIterable<unknown>,
   serialize: (value: unknown) => Promise<string>,
   run: <T>(step: () => T) => T = (step) => step(),
+  onError?: (err: unknown) => Promise<string>,
 ): Promise<ReadableStream<Uint8Array>> {
   const encoder = new TextEncoder()
   const iterator = iterable[Symbol.asyncIterator]()
@@ -73,10 +77,18 @@ export async function writeFrames(
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
-        const { done, value } = first ?? (await run(() => iterator.next()))
-        first = undefined
-        if (done) controller.close()
-        else controller.enqueue(encoder.encode(`${await serialize(value)}\n`))
+        let frame: string
+        try {
+          const { done, value } = first ?? (await run(() => iterator.next()))
+          first = undefined
+          if (done) return controller.close()
+          frame = await serialize(value)
+        } catch (err) {
+          if (!onError) throw err
+          controller.enqueue(encoder.encode(`${ERROR_FRAME_PREFIX}${await onError(err)}\n`))
+          return controller.close()
+        }
+        controller.enqueue(encoder.encode(`${frame}\n`))
       },
       async cancel() {
         await run(() => iterator.return?.())
