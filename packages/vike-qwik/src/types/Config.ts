@@ -85,9 +85,8 @@ export type HtmlInjection = string | ((pageContext: PageContextServer) => string
 
 export type QwikOptions = {
   /**
-   * Qwik's preloader, which fetches the handlers a page may run while the browser is idle. Off by default, so a page
-   * fetches no handler or page chunk before its first interaction, except for visibility-triggered work such as
-   * `useVisibleTask$()` and `<ClientOnly>`, which loads once visible.
+   * Qwik's preloader, which fetches the handlers a page may run while the browser is idle. Off by default: the browser
+   * fetches a handler's code when it runs, e.g. on the user's first interaction.
    */
   preloader?: false | { ssrPreloads?: number; maxIdlePreloads?: number }
   /** Qwik's experimental features, passed to `qwikVite()`, e.g. `['each']`. */
