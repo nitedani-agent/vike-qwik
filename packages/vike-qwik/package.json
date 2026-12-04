@@ -91,7 +91,6 @@
     "resumability",
     "ssr"
   ],
-  "author": "",
   "license": "MIT",
   "peerDependencies": {
     "@qwik.dev/core": "2.0.0-rc.5",

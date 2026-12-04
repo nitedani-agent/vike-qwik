@@ -4,7 +4,6 @@ import { vikeQwikPlugins } from './plugin/index.js'
 import './types/Config.js'
 import './types/PageContext.js'
 
-// Users add it with `extends: [vikeQwik]`
 const vikeQwik: Config = {
   name: 'vike-qwik',
   require: { vike: '>=0.4.271' },

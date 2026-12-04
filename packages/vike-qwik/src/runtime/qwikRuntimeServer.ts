@@ -54,7 +54,7 @@ function renderRoot(options: RenderRootOptions, stream?: StreamWriter): Promise<
 
 type SsrContainer = { isStatic(): boolean; emitStateData(): unknown; emitVNodeData(segmentId?: string): unknown }
 
-// A static root's state is only its page context: a page without handlers has no use for it, and it may not serialize (e.g. a function in +data that +title calls)
+// A handler-free root has no client reader for the Qwik state, which may contain nonserializable values.
 // TODO: remove once Qwik skips the state of a container without handlers (no Qwik issue yet)
 function skipStateIfStatic(container: unknown): void {
   const ssr = container as SsrContainer | undefined

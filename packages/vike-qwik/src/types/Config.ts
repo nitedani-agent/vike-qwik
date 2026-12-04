@@ -94,7 +94,6 @@ export type QwikOptions = {
   experimental?: string[]
 }
 
-// JSDocs are preserved
 type PickWithoutGetter<T, K extends keyof T> = {
   [P in K]: Exclude<T[P], Function>
 }

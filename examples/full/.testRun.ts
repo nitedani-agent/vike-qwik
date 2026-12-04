@@ -53,8 +53,7 @@ function testServerFunctionHttp(isDev: boolean) {
   // The first request the server gets: no page rendered the component declaring the function
   if (!isDev) {
     test('server$(): a POST before any page request calls the function', async () => {
-      const manifest = JSON.parse(readFileSync(new URL('./dist/client/q-manifest.json', import.meta.url), 'utf-8'))
-      const { hash } = Object.values<{ displayName: string; hash: string }>(manifest.symbols).find((s) => s.displayName.endsWith('_greet_server'))!
+      const { hash } = Object.values<{ displayName: string; hash: string }>(readClientManifest().symbols).find((s) => s.displayName.endsWith('_greet_server'))!
       const res = await post(`/server-fn?qfunc=${hash}`, { body: GREET_ARGS, headers: { 'x-qrl': hash, cookie: `session=${SESSION_TOKEN}` } })
       expect(res.status).to.equal(200)
       expect(res.headers.get('content-type')).to.equal('application/qwik-json')
@@ -493,8 +492,11 @@ function getColor(selector: string) {
 
 // The file of a source module in the client build
 function getBundle(origin: string): string {
-  const manifest = JSON.parse(readFileSync(new URL('./dist/client/q-manifest.json', import.meta.url), 'utf-8'))
-  return Object.entries<{ origins?: string[] }>(manifest.bundles).find(([, bundle]) => bundle.origins?.includes(origin))![0]
+  return Object.entries<{ origins?: string[] }>(readClientManifest().bundles).find(([, bundle]) => bundle.origins?.includes(origin))![0]
+}
+
+function readClientManifest() {
+  return JSON.parse(readFileSync(new URL('./dist/client/q-manifest.json', import.meta.url), 'utf-8'))
 }
 
 function listFiles(dir: string): string[] {

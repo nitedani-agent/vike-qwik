@@ -30,7 +30,10 @@ function views(): Plugin {
           const resolved = await this.resolve(importPath, importer)
           if (!resolved) throw new Error(`[vike-qwik] Can't resolve ${importPath}${importer ? ` imported by ${importer}` : ''}`)
           let i = importIndex.get(resolved.id)
-          if (i === undefined) importIndex.set(resolved.id, (i = imports.push(`() => import(${JSON.stringify(resolved.id)})`) - 1))
+          if (i === undefined) {
+            i = imports.push(`() => import(${JSON.stringify(resolved.id)})`) - 1
+            importIndex.set(resolved.id, i)
+          }
           parts[configName]!.push(`[${i}, ${JSON.stringify(exportName)}]`)
         }
         const passToClient = getPassToClient(getConfigValues(pageConfig, 'passToClient') as unknown[][])

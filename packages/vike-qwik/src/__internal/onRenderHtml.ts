@@ -31,42 +31,8 @@ async function onRenderHtml(pageContext: PageContext): Promise<ReturnType<typeof
   await callCumulativeHooks(pageContext.config.onBeforeRenderHtml, pageContext)
   const nonce = pageContext.cspNonce ?? null
   const rootAttributes = getRootAttributes(pageContext)
-
-  let lateTitle: string | undefined
-  if (pageContext.config.ssr !== false) {
-    const requestContext = getRequestContext(pageContext)
-    const ssrData: SsrData = {
-      setConfig(config) {
-        if (!pageContext._headAlreadySet) setConfigViaHook(config, pageContext)
-        // The <head> is sent: only the title can still change, with a script after the page
-        else if (config.title !== undefined) lateTitle = config.title ?? ''
-      },
-      requestContext,
-    }
-    const options: RenderRootOptions = {
-      pageContextView: getPageContextView(pageContext, getPassToClient(pageContext.config.passToClient)),
-      view: {
-        Page: pageContext.config.Page,
-        Layouts: (pageContext.config.Layout ?? []) as Component<any>[],
-        Wrappers: (pageContext.config.Wrapper ?? []) as Component<any>[],
-      },
-      ssrData,
-      nonce,
-      containerAttributes: { ...rootAttributes, 'data-vike-qwik-root': '' },
-      preloader: pageContext.config.qwik?.preloader,
-      isClientRouting: isClientRuntimeLoaded !== false && pageContext.config.clientRouting !== false,
-    }
-    // Qwik writes the root's tag before the components' useConfig() set theirs
-    const setRootTagAttributes = (html: string) => setTagAttributes(html, rootAttributes, getRootAttributes(pageContext))
-    if (pageContext.config.stream) {
-      const htmlStream = createHtmlStream(pageContext.abortSignal, setRootTagAttributes)
-      runWithRequestContext(requestContext, () => renderRoot(options, htmlStream.writer)).then(() => htmlStream.end(getTitleScript(lateTitle, nonce)), htmlStream.fail)
-      await htmlStream.shellReady
-      pageContext.pageHtmlStream = htmlStream.readable
-    } else {
-      pageContext.pageHtmlString = setRootTagAttributes(await runWithRequestContext(requestContext, () => renderRoot(options)))
-    }
-  }
+  const isClientRouting = isClientRuntimeLoaded !== false && pageContext.config.clientRouting !== false
+  if (pageContext.config.ssr !== false) await renderPageRoot(pageContext, { rootAttributes, nonce, isClientRouting })
   await callCumulativeHooks(pageContext.config.onAfterRenderHtml, pageContext)
 
   const headHtml = await getHeadHtml(pageContext, nonce)
@@ -99,6 +65,46 @@ async function onRenderHtml(pageContext: PageContext): Promise<ReturnType<typeof
     ${bodyHtmlEnd}
   </body>
 </html>`
+}
+
+/** Renders the page into its root: pageContext.pageHtmlString, or pageContext.pageHtmlStream once its shell is ready */
+async function renderPageRoot(
+  pageContext: PageContext,
+  { rootAttributes, nonce, isClientRouting }: { rootAttributes: Record<string, string>; nonce: string | null; isClientRouting: boolean },
+): Promise<void> {
+  let lateTitle: string | undefined
+  const requestContext = getRequestContext(pageContext)
+  const ssrData: SsrData = {
+    setConfig(config) {
+      if (!pageContext._headAlreadySet) setConfigViaHook(config, pageContext)
+      // The <head> is sent: only the title can still change, with a script after the page
+      else if (config.title !== undefined) lateTitle = config.title ?? ''
+    },
+    requestContext,
+  }
+  const options: RenderRootOptions = {
+    pageContextView: getPageContextView(pageContext, getPassToClient(pageContext.config.passToClient)),
+    view: {
+      Page: pageContext.config.Page,
+      Layouts: (pageContext.config.Layout ?? []) as Component<any>[],
+      Wrappers: (pageContext.config.Wrapper ?? []) as Component<any>[],
+    },
+    ssrData,
+    nonce,
+    containerAttributes: { ...rootAttributes, 'data-vike-qwik-root': '' },
+    preloader: pageContext.config.qwik?.preloader,
+    isClientRouting,
+  }
+  // Qwik writes the root's tag before the components' useConfig() set theirs
+  const setRootTagAttributes = (html: string) => setTagAttributes(html, rootAttributes, getRootAttributes(pageContext))
+  if (pageContext.config.stream) {
+    const htmlStream = createHtmlStream(pageContext.abortSignal, setRootTagAttributes)
+    runWithRequestContext(requestContext, () => renderRoot(options, htmlStream.writer)).then(() => htmlStream.end(getTitleScript(lateTitle, nonce)), htmlStream.fail)
+    await htmlStream.shellReady
+    pageContext.pageHtmlStream = htmlStream.readable
+  } else {
+    pageContext.pageHtmlString = setRootTagAttributes(await runWithRequestContext(requestContext, () => renderRoot(options)))
+  }
 }
 
 async function getHeadHtml(pageContext: PageContext, nonce: string | null) {
