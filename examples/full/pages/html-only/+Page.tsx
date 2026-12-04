@@ -7,6 +7,8 @@ export default component$(() => {
     <>
       <h1>HTML only</h1>
       <p>This page is static: the HTML of {urlPathname} has no script.</p>
+      <p>A page with handlers has one with its state, e.g.:</p>
+      <textarea readOnly dangerouslySetInnerHTML={'<script type="qwik/state">[...]</script>'} />
       <a href="/">Home</a>
     </>
   )

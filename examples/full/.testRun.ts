@@ -137,12 +137,15 @@ function testHtml(isDev: boolean, isStatic: boolean) {
   test("an HTML-only page has no script, and a page with clientRouting: false none of Vike's", async () => {
     const html = await fetchHtml('/html-only')
     expect(html).to.include('>HTML only</h1>')
+    // The page's text, though it looks like Qwik's state
+    const sample = '<script type="qwik/state">[...]</script></textarea>'
+    expect(html).to.include(sample)
     // Dev adds the scripts of Vite's and Qwik's hot updates, but not the page's client
     const clientScript = /<script[^>]* src="(?!\/@vite\/client"|\/@id\/@qwik-hmr-bridge")/
     if (isDev) {
       expect(html).to.not.match(clientScript)
     } else {
-      expect(html).to.not.include('<script')
+      expect(html.replace(sample, '')).to.not.include('<script')
     }
     // Only Qwik's scripts, for the page's handlers
     const mpa = await fetchHtml('/mpa')
@@ -368,6 +371,16 @@ function testRenderModes() {
     await page.click('a[href="/about"]')
     await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
     expect(await page.evaluate(() => (window as any).__marker)).to.equal(undefined)
+  })
+
+  test("clientRouting: false and clientHooks: true: Vike's client runs the page's client hooks, and Qwik stays paused", async () => {
+    const logs: string[] = []
+    const onConsole = (message: { text(): string }) => logs.push(message.text())
+    page.on('console', onConsole)
+    await page.goto(getServerUrl() + '/mpa-hooks')
+    await autoRetry(async () => expect(logs).to.include('[analytics] Page shown: /mpa-hooks'))
+    page.off('console', onConsole)
+    expect(await page.getAttribute('#root', 'q:container')).to.equal('paused')
   })
 }
 
