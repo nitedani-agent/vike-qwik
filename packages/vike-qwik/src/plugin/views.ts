@@ -1,7 +1,8 @@
 // virtual:vike-qwik:views loads a page's components in the browser; as a client build entry, it builds every page's handlers
 export { views }
 
-import type { Plugin } from 'vite'
+import path from 'node:path'
+import type { Plugin, ResolvedConfig } from 'vite'
 import { assertRenderMode } from '../integration/assertRenderMode.js'
 import { getPassToClient } from '../integration/pageContextView.js'
 import { getConfigValue, getConfigValues, getPageConfigs, getPageParts } from './pageParts.js'
@@ -20,6 +21,7 @@ function views(): Plugin {
     },
     async load(id) {
       if (id !== RESOLVED_ID) return
+      const isDev = this.environment.mode === 'dev'
       const imports: string[] = []
       const importIndex = new Map<string, number>()
       const entries: string[] = []
@@ -31,7 +33,7 @@ function views(): Plugin {
           if (!resolved) throw new Error(`[vike-qwik] Can't resolve ${importPath}${importer ? ` imported by ${importer}` : ''}`)
           let i = importIndex.get(resolved.id)
           if (i === undefined) {
-            i = imports.push(`() => import(${JSON.stringify(resolved.id)})`) - 1
+            i = imports.push(isDev ? JSON.stringify(toDevUrl(resolved.id, this.environment.getTopLevelConfig())) : `() => import(${JSON.stringify(resolved.id)})`) - 1
             importIndex.set(resolved.id, i)
           }
           parts[configName]!.push(`[${i}, ${JSON.stringify(exportName)}]`)
@@ -41,7 +43,8 @@ function views(): Plugin {
           `  ${JSON.stringify(pageConfig.pageId)}: { Page: [${parts.Page![0] ?? ''}], Layouts: [${parts.Layout!.join(', ')}], Wrappers: [${parts.Wrapper!.join(', ')}], passToClient: ${JSON.stringify(passToClient)} },`,
         )
       }
-      return `const imports = [${imports.join(', ')}];
+      // Dev imports the pages by URL, unknown to Vite's module graph: Vike's dev server would add each loaded page's CSS to every page
+      return `const imports = [${imports.join(', ')}]${isDev ? '.map((url) => () => import(/* @vite-ignore */ url))' : ''};
 const views = {
 ${entries.join('\n')}
 };
@@ -55,4 +58,9 @@ export async function loadView(pageId) {
 `
     },
   }
+}
+
+function toDevUrl(id: string, { root, base }: ResolvedConfig): string {
+  const url = id.startsWith(`${root}/`) ? id.slice(root.length) : path.isAbsolute(id) ? path.posix.join('/@fs/', id) : `/@id/${id.replace('\0', '__x00__')}`
+  return base.replace(/\/$/, '') + url
 }
