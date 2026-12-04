@@ -35,8 +35,14 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
   let isShell = true
   const flush = () => {
     flushTimer = undefined
-    if (isShell) pending = getShell(pending)
-    isShell = false
+    if (isShell) {
+      isShell = false
+      try {
+        pending = getShell(pending)
+      } catch (err) {
+        return fail(err)
+      }
+    }
     if (pending && !cancelled) controller.enqueue(encoder.encode(pending))
     pending = ''
     shellReady.resolve()
@@ -44,6 +50,13 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
   const release = () => {
     clearTimeout(flushTimer)
     abortSignal?.removeEventListener('abort', cancel)
+  }
+  const fail = (err: unknown) => {
+    release()
+    shellReady.reject(err)
+    if (!cancelled) controller.error(err)
+    // Ends Qwik's render, see write()
+    cancel()
   }
   const writer: StreamWriter = {
     write(chunk) {
@@ -66,10 +79,6 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
       flush()
       if (!cancelled) controller.close()
     },
-    fail(err: unknown) {
-      release()
-      shellReady.reject(err)
-      if (!cancelled) controller.error(err)
-    },
+    fail,
   }
 }

@@ -78,12 +78,16 @@ export async function writeFrames(
     {
       async pull(controller) {
         let frame: string
+        let isSuspended = false
         try {
           const { done, value } = first ?? (await run(() => iterator.next()))
           first = undefined
           if (done) return controller.close()
+          isSuspended = true
           frame = await serialize(value)
         } catch (err) {
+          // The value doesn't serialize: the iterable, suspended at it, runs its finally blocks
+          if (isSuspended) await run(() => iterator.return?.())?.catch(console.error)
           if (!onError) throw err
           controller.enqueue(encoder.encode(`${ERROR_FRAME_PREFIX}${await onError(err)}\n`))
           return controller.close()
