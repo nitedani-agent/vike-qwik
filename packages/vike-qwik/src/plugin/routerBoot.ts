@@ -10,7 +10,10 @@ const ENTRIES = {
   server: '/vike/dist/client/runtime-server-routing/entry.js',
   // vike/client/router: navigate() and prefetch() start the router first
   api: '/vike/dist/client/runtime-client-routing/index.js',
+  prefetch: '/vike/dist/client/runtime-client-routing/prefetch.js',
 }
+// Vike's prefetch() and link prefetching load the page's files: with them, the browser loads the page's components
+const PREFETCH_ASSETS = /await (loadPageConfigsLazyClientSide\(pageContextLink\.pageId, [^;]*\));/
 const REAL = 'vike-qwik-real-entry'
 
 function routerBoot(): Plugin {
@@ -32,6 +35,7 @@ function routerBoot(): Plugin {
       if (file.endsWith(ENTRIES.client)) return getStub(`${file}?${REAL}`, true)
       if (file.endsWith(ENTRIES.server)) return getStub(`${file}?${REAL}`, false)
       if (file.endsWith(ENTRIES.api)) return `await globalThis.__vikeQwikBoot?.();\n${fs.readFileSync(file, 'utf-8')}`
+      if (file.endsWith(ENTRIES.prefetch)) return getPrefetch(fs.readFileSync(file, 'utf-8'))
     },
   }
 }
@@ -42,7 +46,8 @@ function isReal(id: string): boolean {
 
 // With Server Routing, a resumable page has nothing for Vike to do: links load documents
 function getStub(realEntry: string, isClientRouting: boolean): string {
-  return `const boot = () => import(${JSON.stringify(realEntry)});
+  return `let booted;
+const boot = () => (booted ??= import(${JSON.stringify(realEntry)}));
 const root = document.querySelector('[data-vike-qwik-root]');
 // Without SSR, Vike's onRenderClient() mounts the page
 if (!root || !root.hasAttribute('q:container')) boot();
@@ -50,20 +55,26 @@ ${
   !isClientRouting
     ? ''
     : `else {
+  // The page the document shows: an app's own history.pushState() doesn't change it
+  const pageUrl = location.pathname + location.search;
+  const navigate = (url, options) => boot().then(() => import('vike/client/router')).then((router) => router.navigate(url, options));
   const onClick = (ev) => {
     if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
     const link = ev.target instanceof Element ? ev.target.closest('a[href]') : null;
-    if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download') || link.hasAttribute('rel') && /\\bexternal\\b/.test(link.rel)) return;
+    if (!link || link.getAttribute('data-vike') === 'false' || (link.target && link.target.toLowerCase() !== '_self') || link.hasAttribute('download') || link.hasAttribute('rel') && /\\bexternal\\b/.test(link.rel)) return;
     const url = new URL(link.href, location.href);
     if (url.origin !== location.origin || (url.pathname === location.pathname && url.search === location.search && url.hash)) return;
     ev.preventDefault();
     start();
-    // Vike's own link handler takes the click again
-    boot().then(() => link.click(), () => location.assign(url.href));
+    // As Vike's own link handler: dispatching the click again would run the link's other handlers twice
+    const keepScrollPosition = link.getAttribute('keep-scroll-position');
+    navigate(link.getAttribute('href'), { keepScrollPosition: keepScrollPosition !== null && keepScrollPosition !== 'false' }).catch(() => location.assign(url.href));
   };
   const onPopState = () => {
     start();
-    boot();
+    // Vike's router starts after this history navigation: it renders its page, unless only the hash changed
+    if (location.pathname + location.search === pageUrl) boot();
+    else navigate(location.href, { overwriteLastHistoryEntry: true }).catch(() => location.reload());
   };
   const start = () => {
     document.removeEventListener('click', onClick);
@@ -74,4 +85,12 @@ ${
   window.__vikeQwikBoot = () => (start(), boot());
 }`
 }`
+}
+
+function getPrefetch(code: string): string {
+  if (!PREFETCH_ASSETS.test(code)) throw new Error(`[vike-qwik] This version of Vike isn't supported: its prefetch.js doesn't match ${PREFETCH_ASSETS}`)
+  return code.replace(
+    PREFETCH_ASSETS,
+    "await Promise.all([$1, import('virtual:vike-qwik:views').then(({ loadView }) => loadView(pageContextLink.pageId))]);",
+  )
 }
