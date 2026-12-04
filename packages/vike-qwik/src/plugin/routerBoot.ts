@@ -1,4 +1,4 @@
-// Vike's client entry loads on the first link click or history navigation, not with the page
+// On a server-rendered page, Vike's client routing entry loads on the first link click or history navigation, not with the page
 // TODO: remove once Vike can load its client entry lazily (no Vike issue yet)
 export { routerBoot }
 
