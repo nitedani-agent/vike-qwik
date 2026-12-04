@@ -158,6 +158,8 @@ function testNavigation() {
   test('client navigation: the layout keeps its state and context, the head and the CSS follow the page', async () => {
     await page.goto(getServerUrl() + '/')
     await page.evaluate(() => ((window as any).__marker = 42))
+    // The description a global +Head would render: client navigation leaves it
+    await page.evaluate(() => document.head.insertAdjacentHTML('beforeend', '<meta name="description" content="Set by +Head">'))
     await clickWhenLoaded('#layout-counter')
     await autoRetry(async () => expect(await page.textContent('#layout-counter')).to.equal('Layout counter 1'))
     expect(await page.textContent('#shared')).to.equal('The layout counter, read by the page: 1')
@@ -199,15 +201,21 @@ function testNavigation() {
     // A page whose +title and +description return undefined has neither, as when it's loaded
     await page.click('a[href="/untitled"]')
     await autoRetry(async () => expect(await page.title()).to.equal(''))
-    expect(await page.locator('meta[name="description"]').count()).to.equal(0)
+    expect(await page.locator('meta[name="description"][data-vike-qwik]').count()).to.equal(0)
 
     // A page setting `description: null` removes it
     await page.click('a[href="/no-description"]')
     await autoRetry(async () => expect(await page.textContent('h1')).to.equal('No description'))
     await autoRetry(async () => expect(await page.title()).to.equal('No description'))
-    expect(await page.locator('meta[name="description"]').count()).to.equal(0)
+    expect(await page.locator('meta[name="description"][data-vike-qwik]').count()).to.equal(0)
     expect(await page.locator('meta[property="og:description"]').count()).to.equal(0)
     expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+
+    await page.goBack()
+    await page.goBack()
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
+    expect(await page.getAttribute('meta[name="description"][data-vike-qwik]', 'content')).to.equal('About vike-qwik')
+    expect(await page.getAttribute('meta[name="description"]:not([data-vike-qwik])', 'content')).to.equal('Set by +Head')
   })
 }
 

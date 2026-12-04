@@ -138,14 +138,17 @@ describe('writeFrames()', () => {
     expect(steps).toEqual(['request', 'request', 'return in request'])
   })
 
-  test("a value that doesn't serialize ends the body with the frame of its error, and the iterable's finally runs in `run`", async () => {
+  test("a value that doesn't serialize ends the body with the frame of its error at once, and the iterable's finally runs in `run`", async () => {
     const storage = new AsyncLocalStorage<string>()
     const finalized: (string | undefined)[] = []
+    let releaseCursor!: () => void
+    const cursorReleased = new Promise<void>((resolve) => (releaseCursor = resolve))
     async function* values() {
       try {
         yield 1
         yield () => {}
       } finally {
+        await cursorReleased
         finalized.push(storage.getStore())
       }
     }
@@ -156,6 +159,9 @@ describe('writeFrames()', () => {
     const run = <T>(step: () => T) => storage.run('request', step)
     const body = await writeFrames(values(), serialize, run, async (err) => JSON.stringify(String(err)))
     expect(await new Response(body).text()).toBe('1\n\0"Error: Can\'t serialize a function"\n')
+    expect(finalized).toEqual([])
+    releaseCursor()
+    await new Promise((resolve) => setTimeout(resolve))
     expect(finalized).toEqual(['request'])
   })
 })
