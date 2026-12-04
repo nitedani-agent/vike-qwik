@@ -178,16 +178,20 @@ function removeServerOnlyConfigViaHook(pageContext: PageContext) {
 }
 
 function getRequestContext(pageContext: PageContext): RequestContext {
-  const headers = new Headers((pageContext.headersOriginal ?? pageContext.headers ?? {}) as HeadersInit)
-  // Pre-rendering has no request
-  const url = new URL(pageContext.urlOriginal, `http://${headers.get('host') ?? 'localhost'}`)
+  const request = pageContext._vikeQwikRequest ?? getPrerenderRequest(pageContext)
   return {
-    request: new Request(url, { headers }),
-    headers,
+    request,
+    headers: request.headers,
     cookies: pageContext.cookies ?? noCookies,
     locals: pageContext as unknown as Record<string, unknown>,
     pageContext,
   }
+}
+
+// Pre-rendering has no request
+function getPrerenderRequest(pageContext: PageContext): Request {
+  const headers = new Headers((pageContext.headersOriginal ?? pageContext.headers ?? {}) as HeadersInit)
+  return new Request(new URL(pageContext.urlOriginal, `http://${headers.get('host') ?? 'localhost'}`), { headers })
 }
 
 const noCookies = createCookies({

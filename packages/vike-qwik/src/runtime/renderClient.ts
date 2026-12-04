@@ -24,11 +24,11 @@ async function renderClient(pageContext: PageContext, rootElement: HTMLElement):
   if (pageContext.abortSignal?.aborted && !pageContext.isHydration) return
   await renderView(rootElement, pageContext, view, passToClient)
   if (pageContext.abortSignal?.aborted && !pageContext.isHydration) return
+  // As on the server: a page without a title, lang or description has none, or the default lang, not the previous page's
   applyHeadSettings(
-    getHeadSetting<string | null>('title', pageContext),
-    // As on the server: a page without lang gets the default, not the previous page's
+    getHeadSetting<string | null>('title', pageContext) ?? '',
     getHeadSetting<string | null>('lang', pageContext) ?? null,
-    getHeadSetting<string | null>('description', pageContext),
+    getHeadSetting<string | null>('description', pageContext) ?? null,
   )
   pageContext._headAlreadySet = true
   await callCumulativeHooks(pageContext.config.onAfterRenderClient, pageContext)

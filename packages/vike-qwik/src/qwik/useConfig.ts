@@ -18,7 +18,11 @@ import { clientCommit } from './clientCommit.js'
 export function useConfig(): (config: ConfigViaHook) => void {
   // Vike hook
   const pageContext = getPageContext({ asyncHook: false }) as (PageContext & PageContextInternal) | null
-  if (pageContext) return (config) => setConfigViaHook(config, pageContext)
+  if (pageContext) {
+    // In the browser, once the page's head is applied, e.g. in +onAfterRenderClient
+    if (!isServer && pageContext._headAlreadySet) return (config) => applyHeadSettings(config.title, config.lang, config.description)
+    return (config) => setConfigViaHook(config, pageContext)
+  }
 
   // Component
   if (isServer) {

@@ -18,6 +18,8 @@ function cookiesMiddleware(request: Request, context: Record<string, unknown>): 
     append: (setCookie) => setCookies.push(setCookie),
   })
   context.cookies = cookies
+  // For server$() functions that the page calls while it renders on the server
+  context._vikeQwikRequest = request
   return (response) => {
     sent = true
     if (setCookies.length === 0) return response

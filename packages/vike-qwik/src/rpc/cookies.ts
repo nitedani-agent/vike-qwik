@@ -41,7 +41,7 @@ export function createCookies(source: CookieSource): Cookies {
     for (const headers of source.responseHeaders()) {
       for (const setCookie of headers.getSetCookie()) {
         const [name, value] = splitPair(setCookie.split(';', 1)[0]!)
-        if (/;\s*max-age=0\s*(;|$)/i.test(setCookie)) all.delete(name)
+        if (isExpiredSetCookie(setCookie)) all.delete(name)
         else all.set(name, value)
       }
     }
@@ -60,6 +60,14 @@ export function createCookies(source: CookieSource): Cookies {
     },
   }
   return cookies
+}
+
+// A valid Max-Age wins over Expires, see RFC 6265
+function isExpiredSetCookie(setCookie: string): boolean {
+  const maxAge = /;\s*max-age=(-?\d+)\s*(;|$)/i.exec(setCookie)?.[1]
+  if (maxAge !== undefined) return Number(maxAge) <= 0
+  const expires = /;\s*expires=([^;]*)/i.exec(setCookie)?.[1]
+  return expires !== undefined && Date.parse(expires) <= Date.now()
 }
 
 function splitPair(pair: string): [string, string] {

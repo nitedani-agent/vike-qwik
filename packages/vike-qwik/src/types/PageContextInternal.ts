@@ -16,4 +16,6 @@ export type PageContextInternal = {
   _configViaHook?: ConfigViaHookResolved
   /** Set once the HTML's `<head>` is composed, or in the browser once the page rendered */
   _headAlreadySet?: boolean
+  /** The server's request, set by vike-qwik's middleware */
+  _vikeQwikRequest?: Request
 }
