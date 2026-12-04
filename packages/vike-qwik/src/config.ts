@@ -12,7 +12,7 @@ const vikeQwik: Config = {
   onRenderHtml: 'import:vike-qwik/__internal/onRenderHtml:onRenderHtml',
   onRenderClient: 'import:vike-qwik/__internal/onRenderClient:onRenderClient',
   middleware: ['import:vike-qwik/__internal/middleware:cookiesMiddleware', 'import:vike-qwik/__internal/middleware:serverFunctionMiddleware'],
-  passToClient: ['_configViaHook', '_vikeQwikPassToClient'],
+  passToClient: ['_configViaHook'],
 
   // A resumable page loads Vike's router on its first navigation, see routerBoot
   clientRouting: true,
@@ -26,6 +26,8 @@ const vikeQwik: Config = {
     Layout: { env: { server: true }, cumulative: true },
     Wrapper: { env: { server: true }, cumulative: true },
     ssr: { env: { config: true, server: true }, effect: ssrEffect },
+    // The browser's usePageContext() reads it from virtual:vike-qwik:views
+    passToClient: { env: { config: true, server: true } },
     stream: { env: { server: true } },
     Head: { env: { server: true }, cumulative: true },
     title: { env: { server: true, client: true } },

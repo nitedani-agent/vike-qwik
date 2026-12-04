@@ -20,13 +20,14 @@ type PageContextView = {
 
 // Qwik may write what a component reads into the HTML: only what passToClient lets the browser see enters
 function getPageContextView(pageContext: PageContext, passToClient: string[]): PageContextView {
-  const { urlParsed } = pageContext
+  // With Server Routing, the browser's pageContext has no URL: it is the document's
+  const urlParsed = pageContext.urlParsed ?? getUrlParsed(new URL(location.href))
   const view: PageContextView = {
     pageId: pageContext.pageId,
     routeParams: pageContext.routeParams,
     data: pageContext.data,
-    urlOriginal: pageContext.urlOriginal,
-    urlPathname: pageContext.urlPathname,
+    urlOriginal: pageContext.urlOriginal ?? urlParsed.href.slice(urlParsed.origin!.length),
+    urlPathname: pageContext.urlPathname ?? urlParsed.pathname,
     urlParsed: {
       href: urlParsed.href,
       origin: urlParsed.origin,
@@ -48,12 +49,19 @@ function getPageContextView(pageContext: PageContext, passToClient: string[]): P
   return view
 }
 
-/** The resolved +passToClient paths, without vike-qwik's own */
-function getPassToClient(pageContext: PageContext): string[] {
-  const values = ((pageContext.config as { passToClient?: unknown[][] }).passToClient ?? []).flat()
-  return values
+/** The paths of the +passToClient values, without vike-qwik's own */
+function getPassToClient(passToClientValues: unknown[][] = []): string[] {
+  return passToClientValues
+    .flat()
     .map((el) => (typeof el === 'string' ? el : (el as { prop: string }).prop))
-    .filter((prop) => !prop.startsWith('_'))
+    .filter((prop) => prop !== '_configViaHook')
+}
+
+function getUrlParsed(url: URL): PageContextView['urlParsed'] {
+  const searchAll: Record<string, string[]> = {}
+  for (const [key, value] of url.searchParams) (searchAll[key] ??= []).push(value)
+  const { href, origin, pathname, hash } = url
+  return { href, origin, pathname, search: Object.fromEntries(url.searchParams), searchAll, hash: hash.slice(1) }
 }
 
 // The same dotted paths as Vike's passToClient: 'user.id' reads pageContext.user.id, 'a\\.b' reads pageContext['a.b']

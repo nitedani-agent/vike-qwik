@@ -4,6 +4,7 @@ export { onRenderHtml }
 import type { Component, JSXOutput } from '@qwik.dev/core'
 import { dangerouslySkipEscape, escapeInject } from 'vike/server'
 import type { PageContextServer } from 'vike/types'
+import { assertRenderMode } from '../integration/assertRenderMode.js'
 import { getHeadSetting } from '../integration/getHeadSetting.js'
 import { configsClientSide } from '../integration/headSettings.js'
 import { createHtmlStream } from '../integration/htmlStream.js'
@@ -19,9 +20,12 @@ import { callCumulativeHooks } from '../utils/callCumulativeHooks.js'
 import { escapeJavaScriptExpression } from '../utils/escapeJavaScriptExpression.js'
 import { getTagAttributesString, type TagAttributes } from '../utils/getTagAttributesString.js'
 
-type PageContext = PageContextServer & PageContextInternal & { _vikeQwikPassToClient?: string[] }
+type PageContext = PageContextServer & PageContextInternal
 
 async function onRenderHtml(pageContext: PageContext): Promise<ReturnType<typeof escapeInject>> {
+  const { isClientRuntimeLoaded } = pageContext.config as { isClientRuntimeLoaded?: boolean }
+  // So that vike dev fails too: virtual:vike-qwik:views checks it when vike build builds it
+  assertRenderMode(pageContext.pageId, pageContext.config.ssr, isClientRuntimeLoaded)
   await callCumulativeHooks(pageContext.config.onBeforeRenderHtml, pageContext)
   const nonce = pageContext.cspNonce ?? null
   const rootAttributes = getRootAttributes(pageContext)
@@ -37,8 +41,7 @@ async function onRenderHtml(pageContext: PageContext): Promise<ReturnType<typeof
       requestContext: getRequestContext(pageContext),
     }
     const options: RenderRootOptions = {
-      pageContextView: getPageContextView(pageContext, getPassToClient(pageContext)),
-      passToClient: getPassToClient(pageContext),
+      pageContextView: getPageContextView(pageContext, getPassToClient(pageContext.config.passToClient)),
       view: {
         Page: pageContext.config.Page,
         Layouts: (pageContext.config.Layout ?? []) as Component<any>[],
@@ -48,7 +51,7 @@ async function onRenderHtml(pageContext: PageContext): Promise<ReturnType<typeof
       nonce,
       containerAttributes: { ...rootAttributes, 'data-vike-qwik-root': '' },
       preloader: pageContext.config.qwik?.preloader,
-      isClientRuntimeLoaded: (pageContext.config as { isClientRuntimeLoaded?: boolean }).isClientRuntimeLoaded !== false,
+      isClientRouting: isClientRuntimeLoaded !== false && pageContext.config.clientRouting !== false,
     }
     if (pageContext.config.stream) {
       const htmlStream = createHtmlStream(pageContext.abortSignal)
@@ -58,9 +61,6 @@ async function onRenderHtml(pageContext: PageContext): Promise<ReturnType<typeof
     } else {
       pageContext.pageHtmlString = await renderRoot(options)
     }
-  } else {
-    // The browser mounts the page: it projects its pageContext the same way
-    pageContext._vikeQwikPassToClient = getPassToClient(pageContext)
   }
   await callCumulativeHooks(pageContext.config.onAfterRenderHtml, pageContext)
 
@@ -102,7 +102,7 @@ async function getHeadHtml(pageContext: PageContext, nonce: string | null) {
   const description = getHeadSetting<string | null>('description', pageContext)
   const image = getHeadSetting<string | null>('image', pageContext)
   const viewport = getHeadSetting<Viewport>('viewport', pageContext)
-  const view = getPageContextView(pageContext, getPassToClient(pageContext))
+  const view = getPageContextView(pageContext, getPassToClient(pageContext.config.passToClient))
   const heads = await Promise.all(
     (pageContext.config.Head ?? []).map((Head) => (typeof Head === 'function' ? Head(view as any) : Head)),
   )

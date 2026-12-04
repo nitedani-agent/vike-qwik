@@ -35,6 +35,6 @@ test('the server has no hash: the view is the same as the one the browser hydrat
 })
 
 test("passToClient flattens every config's list and leaves out the integration's own props", () => {
-  const config = { passToClient: [['user.name', { prop: 'theme', once: true }], ['_vikeQwikPassToClient', 'data']] }
-  expect(getPassToClient(pageContext({ config }))).toEqual(['user.name', 'theme', 'data'])
+  const passToClient = [['user.name', { prop: 'theme', once: true }], ['_configViaHook', '_badge', 'data']]
+  expect(getPassToClient(passToClient)).toEqual(['user.name', 'theme', '_badge', 'data'])
 })

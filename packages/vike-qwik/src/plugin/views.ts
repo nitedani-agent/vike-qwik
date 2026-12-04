@@ -2,7 +2,9 @@
 export { views }
 
 import type { Plugin } from 'vite'
-import { getConfigValue, getPageConfigs, getPageParts } from './pageParts.js'
+import { assertRenderMode } from '../integration/assertRenderMode.js'
+import { getPassToClient } from '../integration/pageContextView.js'
+import { getConfigValue, getConfigValues, getPageConfigs, getPageParts } from './pageParts.js'
 
 const VIEWS_ID = 'virtual:vike-qwik:views'
 const RESOLVED_ID = `\0${VIEWS_ID}`
@@ -22,11 +24,7 @@ function views(): Plugin {
       const importIndex = new Map<string, number>()
       const entries: string[] = []
       for (const pageConfig of getPageConfigs()) {
-        if (getConfigValue(pageConfig, 'ssr') === false && getConfigValue(pageConfig, 'clientHooks') === false) {
-          throw new Error(
-            `[vike-qwik] The page ${pageConfig.pageId} has ssr: false, so the browser renders it, and clientHooks: false, so the browser loads no code for it: remove one of them`,
-          )
-        }
+        assertRenderMode(pageConfig.pageId, getConfigValue(pageConfig, 'ssr'), getConfigValue(pageConfig, 'clientHooks'))
         const parts: Record<string, string[]> = { Page: [], Layout: [], Wrapper: [] }
         for (const { configName, importPath, importer, exportName } of getPageParts(pageConfig)) {
           const resolved = await this.resolve(importPath, importer)
@@ -35,7 +33,10 @@ function views(): Plugin {
           if (i === undefined) importIndex.set(resolved.id, (i = imports.push(`() => import(${JSON.stringify(resolved.id)})`) - 1))
           parts[configName]!.push(`[${i}, ${JSON.stringify(exportName)}]`)
         }
-        entries.push(`  ${JSON.stringify(pageConfig.pageId)}: { Page: [${parts.Page![0] ?? ''}], Layouts: [${parts.Layout!.join(', ')}], Wrappers: [${parts.Wrapper!.join(', ')}] },`)
+        const passToClient = getPassToClient(getConfigValues(pageConfig, 'passToClient') as unknown[][])
+        entries.push(
+          `  ${JSON.stringify(pageConfig.pageId)}: { Page: [${parts.Page![0] ?? ''}], Layouts: [${parts.Layout!.join(', ')}], Wrappers: [${parts.Wrapper!.join(', ')}], passToClient: ${JSON.stringify(passToClient)} },`,
+        )
       }
       return `const imports = [${imports.join(', ')}];
 const views = {
@@ -46,7 +47,7 @@ export async function loadView(pageId) {
   const view = views[pageId];
   if (!view) throw new Error('[vike-qwik] Unknown page ' + pageId);
   const [[Page], Layouts, Wrappers] = await Promise.all([view.Page, view.Layouts, view.Wrappers].map((parts) => Promise.all(parts.map(load))));
-  return { Page, Layouts, Wrappers };
+  return { Page, Layouts, Wrappers, passToClient: view.passToClient };
 }
 `
     },

@@ -1,5 +1,5 @@
 // Vike's public config names a value's file only as a display string, so this reads its internal page configs
-export { getPageConfigs, getPageParts, getConfigValue }
+export { getPageConfigs, getPageParts, getConfigValue, getConfigValues }
 export type { PageConfig, PagePart }
 
 import path from 'node:path'
@@ -26,8 +26,12 @@ function getPageParts({ configValueSources }: PageConfig): PagePart[] {
 
 /** A config's value set in a +config file, e.g. ssr */
 function getConfigValue(pageConfig: PageConfig, configName: string): unknown {
-  const source = pageConfig.configValueSources[configName]?.[0]
-  return source?.valueIsLoaded ? source.value : undefined
+  return getConfigValues(pageConfig, configName)[0]
+}
+
+/** Each value of a cumulative config with `env.config`, e.g. passToClient */
+function getConfigValues(pageConfig: PageConfig, configName: string): unknown[] {
+  return (pageConfig.configValueSources[configName] ?? []).flatMap((source) => (source.valueIsLoaded ? [source.value] : []))
 }
 
 // The +Page file, or each import string in a +config value: an extension's, or the one Vike makes of a +config file's import

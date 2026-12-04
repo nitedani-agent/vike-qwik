@@ -10,15 +10,15 @@ import type { PageContextClient } from 'vike/types'
 import { getPageContextView } from '../integration/pageContextView.js'
 import type { PageContextInternal } from '../types/PageContextInternal.js'
 
-type PageContext = PageContextClient & PageContextInternal & { _vikeQwikPassToClient?: string[] }
+type PageContext = PageContextClient & PageContextInternal
 
 /** Renders the page into the root: mounts it on the page without SSR, else changes the page in the root's existing container */
-async function renderView(rootElement: HTMLElement, pageContext: PageContext, view: View): Promise<void> {
+async function renderView(rootElement: HTMLElement, pageContext: PageContext, view: View, passToClient: string[]): Promise<void> {
+  const pageContextView = getPageContextView(pageContext, passToClient)
   if (!rootElement.hasAttribute('q:container')) {
-    const passToClient = pageContext._vikeQwikPassToClient ?? []
     // @ts-ignore a script without types: it dispatches the container's events
     await import('@qwik.dev/core/qwikloader.js')
-    await render(rootElement, jsx(VikeQwikRoot, { pageContext: getPageContextView(pageContext, passToClient), passToClient, view: noSerialize(view) }))
+    await render(rootElement, jsx(VikeQwikRoot, { pageContext: pageContextView, view: noSerialize(view) }))
     return
   }
   const container = _getDomContainer(rootElement) as unknown as ClientContainer
@@ -28,7 +28,6 @@ async function renderView(rootElement: HTMLElement, pageContext: PageContext, vi
     const vNode = container.vNodeLocate(outlet)
     const route = container.resolveContext<{ value: RouteView }>(vNode, RouteViewId)!
     const store = container.resolveContext<PageContextQwik>(vNode, PageContextId)! as Record<string, unknown>
-    const pageContextView = getPageContextView(pageContext, route.value.passToClient)
     // useConfig() in the components sets the head that onRenderClient() applies after
     clientCommit.pageContext = pageContext
     try {

@@ -3,12 +3,11 @@ import type { PageContextView } from '../integration/pageContextView.js'
 import { PageContextId, RouteViewId, type PageContextQwik, type RouteView, type View } from './context.js'
 
 /** The root of the Qwik container: the page's Wrappers, Layouts and Page, around which the browser commits each client navigation */
-export const VikeQwikRoot = component$<{ pageContext: PageContextView; passToClient: string[]; view?: NoSerialize<View> }>((props) => {
+export const VikeQwikRoot = component$<{ pageContext: PageContextView; view?: NoSerialize<View> }>((props) => {
   // The server gets the components from Vike; they never enter Qwik's state, which can't serialize them
   const serverView = useServerData<View>('vikeQwikView')
   const route = useSignal<RouteView>({
     pageId: props.pageContext.pageId,
-    passToClient: props.passToClient,
     view: noSerialize(props.view ?? serverView),
   })
   const pageContext = useStore(props.pageContext as PageContextQwik)
@@ -23,8 +22,9 @@ export const VikeQwikRoot = component$<{ pageContext: PageContextView; passToCli
   )
 })
 
-/** The root of an HTML-only page, which the browser never renders. A component reading props or providing a context
- * makes Qwik send its state: doing neither, a page without handlers has no script. usePageContext() reads serverData. */
+/** The root of a page that no client navigation renders into: with clientHooks: false or clientRouting: false. A
+ * component reading props or providing a context makes Qwik send its state: doing neither, a page without handlers has
+ * no script. usePageContext() reads serverData. */
 export const VikeQwikStaticRoot = component$(() => {
   const pageContext = useServerData<PageContextQwik>('vikeQwikPageContext')!
   return <>{getViewElement(useServerData<View>('vikeQwikView'), pageContext.pageId)}</>

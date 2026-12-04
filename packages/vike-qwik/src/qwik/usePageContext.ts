@@ -1,4 +1,4 @@
-import { useContext, useServerData } from '@qwik.dev/core'
+import { useConstant, useContext, useServerData } from '@qwik.dev/core'
 import { PageContextId, type PageContextQwik } from './context.js'
 
 /**
@@ -9,6 +9,6 @@ import { PageContextId, type PageContextQwik } from './context.js'
  * https://vike.dev/usePageContext
  */
 export function usePageContext(): PageContextQwik {
-  // An HTML-only page's root provides none, see VikeQwikStaticRoot
-  return useContext(PageContextId, null) ?? useServerData<PageContextQwik>('vikeQwikPageContext')!
+  // A static root provides none, see VikeQwikStaticRoot: a component rendering again in the browser keeps what it read on the server
+  return useContext(PageContextId, null) ?? useConstant(() => useServerData<PageContextQwik>('vikeQwikPageContext')!)
 }

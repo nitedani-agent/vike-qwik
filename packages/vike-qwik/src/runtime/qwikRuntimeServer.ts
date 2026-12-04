@@ -19,21 +19,20 @@ import { escapeHtml } from '../utils/escapeHtml.js'
 
 type RenderRootOptions = {
   pageContextView: PageContextView
-  passToClient: string[]
   view: View
   ssrData: SsrData
   nonce: string | null
   containerAttributes: Record<string, string>
   preloader: QwikOptions['preloader']
-  /** Whether the page loads Vike's client code: else Qwik includes its loader only if the page has handlers */
-  isClientRuntimeLoaded: boolean
+  /** Whether Vike's client router can render another page into the root: else the root is static, and Qwik includes its loader only if the page has handlers */
+  isClientRouting: boolean
 }
 
 /** Renders the page into the root container: to a string, or, given `stream`, chunk by chunk as Qwik writes it */
 function renderRoot(options: RenderRootOptions, stream?: StreamWriter): Promise<string> {
-  const { pageContextView, passToClient, view, ssrData, nonce } = options
-  const root: JSXOutput = options.isClientRuntimeLoaded
-    ? jsx(VikeQwikRoot, { pageContext: pageContextView, passToClient })
+  const { pageContextView, view, ssrData, nonce } = options
+  const root: JSXOutput = options.isClientRouting
+    ? jsx(VikeQwikRoot, { pageContext: pageContextView })
     : jsx(VikeQwikStaticRoot, {})
   const renderOptions = {
     manifest,
@@ -41,7 +40,7 @@ function renderRoot(options: RenderRootOptions, stream?: StreamWriter): Promise<
     containerTagName: 'div',
     containerAttributes: options.containerAttributes,
     preloader: options.preloader ?? false,
-    qwikLoader: options.isClientRuntimeLoaded ? 'module' : 'inline',
+    qwikLoader: options.isClientRouting ? 'module' : 'inline',
     // Qwik writes the nonce on its own scripts; it never serializes its serverData
     serverData: { ...(nonce ? { nonce } : {}), vikeQwik: ssrData, vikeQwikView: view, vikeQwikPageContext: pageContextView },
   } as const

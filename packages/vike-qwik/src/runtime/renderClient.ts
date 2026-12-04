@@ -3,6 +3,7 @@ export { renderClient }
 import type { PageContextClient } from 'vike/types'
 import { getHeadSetting } from '../integration/getHeadSetting.js'
 import { applyHeadSettings } from '../integration/headSettings.js'
+import type { View } from '../qwik/context.js'
 import type { PageContextInternal } from '../types/PageContextInternal.js'
 import { callCumulativeHooks } from '../utils/callCumulativeHooks.js'
 
@@ -15,13 +16,13 @@ async function renderClient(pageContext: PageContext, rootElement: HTMLElement):
   const [{ renderView }, { loadView }] = await Promise.all([
     import('./qwikRuntimeClient.js'),
     // @ts-ignore virtual module of vike-qwik's Vite plugin
-    import('virtual:vike-qwik:views') as Promise<{ loadView(pageId: string): Promise<import('../qwik/context.js').View> }>,
+    import('virtual:vike-qwik:views') as Promise<{ loadView(pageId: string): Promise<View & { passToClient: string[] }> }>,
   ])
   // Vike renders a page, or the error page
-  const view = await loadView(pageContext.pageId!)
+  const { passToClient, ...view } = await loadView(pageContext.pageId!)
   // The user navigated away
   if (pageContext.abortSignal?.aborted && !pageContext.isHydration) return
-  await renderView(rootElement, pageContext, view)
+  await renderView(rootElement, pageContext, view, passToClient)
   if (pageContext.abortSignal?.aborted && !pageContext.isHydration) return
   if (!pageContext.isHydration) {
     applyHeadSettings(
