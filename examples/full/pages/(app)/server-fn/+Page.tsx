@@ -1,16 +1,23 @@
 import { component$, Resource, useResource$, useSignal } from '@qwik.dev/core'
-import { countdown, countThenFail, countTo, getUserName, getVisits, greet } from './functions'
+import { countdown, countThenFail, countTo, getPostedName, getUserName, getVisits, greet } from './functions'
 
 export default component$(() => {
   const greeting = useSignal('')
   const counted = useSignal<number[]>([])
   const countedDown = useSignal('')
+  const lazyResult = useSignal('')
   // Rendered on the server: each call is a direct one, with the page's request
   const welcome = useResource$(async () => `${(await getUserName()) ?? 'Guest'}, ${await getVisits()} visits`)
+  const postedName = useResource$(() => getPostedName())
   return (
     <>
       <h1>Server functions</h1>
       <Resource value={welcome} onResolved={(text) => <p id="welcome">Welcome, {text}</p>} />
+      <form method="post">
+        <input name="name" placeholder="Your name" />
+        <button type="submit">Post</button>
+      </form>
+      <Resource value={postedName} onResolved={(name) => (name === null ? null : <p id="posted">Posted by {name}</p>)} />
       <button
         type="button"
         id="greet"
@@ -65,6 +72,17 @@ export default component$(() => {
         Count, then fail
       </button>
       <p id="counted-down">{countedDown.value}</p>
+      <button
+        type="button"
+        id="lazy"
+        onClick$={async () => {
+          const { lazyAction } = await import('./lazyAction')
+          lazyResult.value = await lazyAction('Qwik')
+        }}
+      >
+        Call a lazily imported function
+      </button>
+      <p id="lazy-result">{lazyResult.value}</p>
     </>
   )
 })

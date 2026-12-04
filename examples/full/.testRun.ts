@@ -196,6 +196,11 @@ function testNavigation() {
     expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
     expect(await page.textContent('#layout-counter')).to.equal('Layout counter 2')
 
+    // A page whose +title and +description return undefined has neither, as when it's loaded
+    await page.click('a[href="/untitled"]')
+    await autoRetry(async () => expect(await page.title()).to.equal(''))
+    expect(await page.locator('meta[name="description"]').count()).to.equal(0)
+
     // A page setting `description: null` removes it
     await page.click('a[href="/no-description"]')
     await autoRetry(async () => expect(await page.textContent('h1')).to.equal('No description'))
@@ -335,7 +340,8 @@ function testRenderModes() {
     await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Rendered in the browser at /csr'))
     expect(await page.textContent('#shared')).to.equal('The layout counter, read by the page: 1')
     expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
-    await autoRetry(async () => expect(await page.title()).to.equal('Client-side rendered'))
+    // useConfig() in +onAfterRenderClient
+    await autoRetry(async () => expect(await page.title()).to.equal('Rendered in the browser at /csr'))
 
     // useConfig() in +onBeforeRenderClient, on the first render too
     await page.goto(getServerUrl() + '/csr')
@@ -417,12 +423,18 @@ function testServerFunctionsInBrowser(isDev: boolean) {
     // Failing after its first value, it ends its stream with the error: the browser doesn't call it again
     await page.click('#count-then-fail')
     await autoRetry(async () => expect(await page.textContent('#counted-down')).to.equal('1 Error: [vike-qwik] The server$() function failed'))
+    // A function whose module only a click handler imports
+    await page.click('#lazy')
+    await autoRetry(async () => expect(await page.textContent('#lazy-result')).to.equal('Hello Qwik, from a lazily imported function'))
   })
 
   test('server$(): a direct call while the page renders on the server, after an await too', async () => {
     const res = await fetch(getServerUrl() + '/server-fn', { headers: { cookie: `session=${SESSION_TOKEN}; visits=4` } })
     // Without Qwik's comments between text nodes
     expect((await res.text()).replace(/<!--[^>]*-->/g, '')).to.include('Welcome, Alice, 4 visits')
+    // A form posted to the page
+    const posted = await fetch(getServerUrl() + '/server-fn', { method: 'POST', body: new URLSearchParams({ name: 'Qwik' }) })
+    expect((await posted.text()).replace(/<!--[^>]*-->/g, '')).to.include('Posted by Qwik')
   })
 
   if (!isDev) {

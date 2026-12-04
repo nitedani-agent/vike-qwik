@@ -29,6 +29,16 @@ describe('createCookies()', () => {
     expect(response.getSetCookie()).toEqual(['session=new%20value; Path=/; HttpOnly', 'theme=; Path=/; Max-Age=0'])
   })
 
+  test('an expired cookie is gone for the rest of the request: a valid Max-Age wins over Expires', () => {
+    const { cookies } = setup('obsolete=yes; kept=yes; dropped=yes')
+    cookies.set('obsolete', '', { expires: new Date(0) })
+    cookies.set('kept', 'still', { maxAge: 60, expires: new Date(0) })
+    cookies.set('dropped', 'gone', { maxAge: -1, expires: new Date(Date.UTC(2100, 0, 1)) })
+    expect(cookies.getAll()).toEqual({ kept: 'still' })
+    expect(cookies.has('obsolete')).toBe(false)
+    expect(cookies.get('obsolete')).toBe(undefined)
+  })
+
   test('refuses to set once the response is sent', () => {
     const { cookies } = setup(null, { canSet: false })
     expect(() => cookies.set('a', '1')).toThrow('headers sent')

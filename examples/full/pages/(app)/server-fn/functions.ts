@@ -42,3 +42,8 @@ export const getUserName = server$(function () {
 export const getVisits = server$(function () {
   return Number(this.cookies.get('visits') ?? 0)
 })
+
+// A form posted to the page, which works without JavaScript: the page reads it as it renders
+export const getPostedName = server$(async function () {
+  return this.request.method === 'POST' ? String((await this.request.formData()).get('name')) : null
+})

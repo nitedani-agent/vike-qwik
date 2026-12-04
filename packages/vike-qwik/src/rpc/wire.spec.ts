@@ -138,18 +138,24 @@ describe('writeFrames()', () => {
     expect(steps).toEqual(['request', 'request', 'return in request'])
   })
 
-  test("a canceled response ends the function's iterator", async () => {
-    let finalized = false
+  test("a value that doesn't serialize ends the body with the frame of its error, and the iterable's finally runs in `run`", async () => {
+    const storage = new AsyncLocalStorage<string>()
+    const finalized: (string | undefined)[] = []
     async function* values() {
       try {
-        for (;;) yield 'tick'
+        yield 1
+        yield () => {}
       } finally {
-        finalized = true
+        finalized.push(storage.getStore())
       }
     }
-    const reader = (await writeFrames(values(), async (value) => JSON.stringify(value))).getReader()
-    await reader.read()
-    await reader.cancel()
-    expect(finalized).toBe(true)
+    const serialize = async (value: unknown) => {
+      if (typeof value === 'function') throw new Error("Can't serialize a function")
+      return JSON.stringify(value)
+    }
+    const run = <T>(step: () => T) => storage.run('request', step)
+    const body = await writeFrames(values(), serialize, run, async (err) => JSON.stringify(String(err)))
+    expect(await new Response(body).text()).toBe('1\n\0"Error: Can\'t serialize a function"\n')
+    expect(finalized).toEqual(['request'])
   })
 })
