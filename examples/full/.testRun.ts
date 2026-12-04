@@ -216,6 +216,11 @@ function testNavigation() {
     await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
     expect(await page.getAttribute('meta[name="description"][data-vike-qwik]', 'content')).to.equal('About vike-qwik')
     expect(await page.getAttribute('meta[name="description"]:not([data-vike-qwik])', 'content')).to.equal('Set by +Head')
+
+    // / never gets the CSS of /about, whose components the browser and the server$() calls loaded by now
+    const home = await fetchHtml('/')
+    expect(home).to.match(/Layout\S*\.css/)
+    expect(home).to.not.match(/about\S*\.css/)
   })
 }
 
