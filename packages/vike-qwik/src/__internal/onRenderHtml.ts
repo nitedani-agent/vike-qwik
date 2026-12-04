@@ -20,6 +20,7 @@ import type { SsrData } from '../types/SsrData.js'
 import { callCumulativeHooks } from '../utils/callCumulativeHooks.js'
 import { escapeJavaScriptExpression } from '../utils/escapeJavaScriptExpression.js'
 import { getTagAttributesString, type TagAttributes } from '../utils/getTagAttributesString.js'
+import { setTagAttributes } from '../utils/setTagAttributes.js'
 
 type PageContext = PageContextServer & PageContextInternal
 
@@ -145,20 +146,6 @@ function getRootAttributes(pageContext: PageContext): Record<string, string> {
 
 function mergeTagAttributes(tagAttributesList: TagAttributes[] = []): TagAttributes {
   return Object.assign({}, ...tagAttributesList)
-}
-
-// Sets in the HTML's first tag each attribute that `after` sets differently from `before`, and removes the ones it lacks
-function setTagAttributes(html: string, before: Record<string, string>, after: Record<string, string>): string {
-  const [tag, tagName] = /^<(\w+)[^>]*>/.exec(html)!
-  let attributes = tag.slice(tagName!.length + 1, -1)
-  const changed: Record<string, string> = {}
-  for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    if (before[name] === after[name]) continue
-    // Qwik escapes the quotes of an attribute's value
-    attributes = attributes.replace(new RegExp(` ${name}(="[^"]*")?(?=\\s|$)`), '')
-    if (name in after) changed[name] = after[name]!
-  }
-  return `<${tagName}${getTagAttributesString(changed)}${attributes}>${html.slice(tag.length)}`
 }
 
 async function getHtmlInjections(pageContext: PageContext) {

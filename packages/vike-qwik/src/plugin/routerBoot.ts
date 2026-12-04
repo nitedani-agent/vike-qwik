@@ -62,13 +62,16 @@ ${
     if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
     const link = ev.target instanceof Element ? ev.target.closest('a[href]') : null;
     if (!link || link.getAttribute('data-vike') === 'false' || (link.target && link.target.toLowerCase() !== '_self') || link.hasAttribute('download') || link.hasAttribute('rel') && /\\bexternal\\b/.test(link.rel)) return;
+    const href = link.getAttribute('href');
+    // As Vike's link handler, which leaves to the browser an href starting with neither /, ., ? nor #, e.g. an absolute URL
+    if (!/^[/.?#]/.test(href)) return;
     const url = new URL(link.href, location.href);
     if (url.origin !== location.origin || (url.pathname === location.pathname && url.search === location.search && url.hash)) return;
     ev.preventDefault();
     start();
     // As Vike's own link handler: dispatching the click again would run the link's other handlers twice
     const keepScrollPosition = link.getAttribute('keep-scroll-position');
-    navigate(link.getAttribute('href'), { keepScrollPosition: keepScrollPosition !== null && keepScrollPosition !== 'false' }).catch(() => location.assign(url.href));
+    navigate(href, { keepScrollPosition: keepScrollPosition !== null && keepScrollPosition !== 'false' }).catch(() => location.assign(url.href));
   };
   const onPopState = () => {
     start();
