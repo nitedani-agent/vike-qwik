@@ -1,11 +1,11 @@
 // Adapts Qwik's Vite plugin, which builds a whole Qwik app, to Vike's builds; checks the @qwik.dev/core 2.0.0-rc.5 hooks it changes
-export { qwikBuild }
+export { qwikBuild, readClientManifest }
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { qwikVite, type QwikVitePluginOptions } from '@qwik.dev/core/optimizer'
+import { qwikVite, type QwikManifest, type QwikVitePluginOptions } from '@qwik.dev/core/optimizer'
 import { getVikeConfig } from 'vike/plugin'
-import { defaultClientConditions, type EnvironmentModuleNode, type HotUpdateOptions, type Plugin, type ResolvedConfig, type UserConfig } from 'vite'
+import { defaultClientConditions, type Environment, type EnvironmentModuleNode, type HotUpdateOptions, type Plugin, type ResolvedConfig, type UserConfig } from 'vite'
 import type { QwikOptions } from '../types/Config.js'
 
 const MANIFEST_ID = 'virtual:vike-qwik:manifest'
@@ -98,17 +98,20 @@ function manifestPlugin(): Plugin {
       if (id !== RESOLVED_ID) return
       // Qwik maps the QRLs to the dev server's URLs
       if (this.environment.mode === 'dev' || this.environment.config.consumer === 'client') return 'export const manifest = undefined;'
-      const config = this.environment.getTopLevelConfig()
-      const clientOutDir = path.resolve(config.root, config.environments.client!.build.outDir)
-      const manifestPath = path.join(clientOutDir, 'q-manifest.json')
-      // Vike builds the client first
-      if (!fs.existsSync(manifestPath)) {
-        throw new Error(`[vike-qwik] The client build's Qwik manifest ${manifestPath} is missing: build the client before the server`)
-      }
-      const { manifestHash, preloader, qwikLoader, bundleGraphAsset, injections, mapping, bundleGraph } = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
+      const { manifestHash, preloader, qwikLoader, bundleGraphAsset, injections, mapping, bundleGraph } = readClientManifest(this.environment)
       return `export const manifest = ${JSON.stringify({ manifestHash, preloader, qwikLoader, bundleGraphAsset, injections, mapping, bundleGraph })};`
     },
   }
+}
+
+/** The Qwik manifest of the client build, which Vike builds before the server */
+function readClientManifest(environment: Environment): QwikManifest {
+  const config = environment.getTopLevelConfig()
+  const manifestPath = path.join(path.resolve(config.root, config.environments.client!.build.outDir), 'q-manifest.json')
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(`[vike-qwik] The client build's Qwik manifest ${manifestPath} is missing: build the client before the server`)
+  }
+  return JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
 }
 
 function getPlugin(plugins: Plugin[], name: string): Plugin {
