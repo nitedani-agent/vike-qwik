@@ -22,7 +22,7 @@ function testRun(cmd: `pnpm run ${'dev' | 'preview' | 'preview:static'}`) {
       // The status codes the tests ask for
       (logSource === 'stderr' && /HTTP response ← \/(server-fn|forbidden|nope)\S* (403|404|405|413|415)/.test(logText)) ||
       // The server$() function the tests make fail: the server logs its error, the browser its 500
-      (logSource === 'stderr' && logText.includes('Counting down from more than 10 takes too long')) ||
+      (logSource === 'stderr' && /Counting down from more than 10 takes too long|Counting failed after 1/.test(logText)) ||
       (logSource === 'Browser Error' && logText.includes('the server responded with a status of 500')),
   })
 
@@ -134,15 +134,21 @@ function testHtml(isDev: boolean, isStatic: boolean) {
     expect(head.indexOf('noindex')).to.be.below(head.indexOf('</head>'))
   })
 
-  test('an HTML-only page has no script', async () => {
+  test("an HTML-only page has no script, and a page with clientRouting: false none of Vike's", async () => {
     const html = await fetchHtml('/html-only')
     expect(html).to.include('>HTML only</h1>')
+    // Dev adds the scripts of Vite's and Qwik's hot updates, but not the page's client
+    const clientScript = /<script[^>]* src="(?!\/@vite\/client"|\/@id\/@qwik-hmr-bridge")/
     if (isDev) {
-      // Dev adds the scripts of Vite's and Qwik's hot updates, but not the page's client
-      expect(html).to.not.match(/<script[^>]* src="(?!\/@vite\/client"|\/@id\/@qwik-hmr-bridge")/)
+      expect(html).to.not.match(clientScript)
     } else {
       expect(html).to.not.include('<script')
     }
+    // Only Qwik's scripts, for the page's handlers
+    const mpa = await fetchHtml('/mpa')
+    expect(mpa).to.include('>Multi-page app</h1>')
+    expect(mpa).to.not.match(clientScript)
+    expect(mpa).to.not.include('vike_pageContext')
   })
 }
 
@@ -223,6 +229,17 @@ function testRouterStart(isDev: boolean) {
     page.off('console', onConsole)
     expect(analytics).to.deep.equal(['[analytics] Clicked the link to /about'])
     expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+
+    // As with Vike's link handler, a link with an absolute URL loads a document, though on the same origin
+    await page.goto(getServerUrl() + '/')
+    await page.waitForLoadState('networkidle')
+    await page.evaluate(() => {
+      ;(window as any).__marker = 42
+      document.body.append(Object.assign(document.createElement('a'), { id: 'absolute-link', href: `${location.origin}/about`, textContent: 'About' }))
+    })
+    await page.click('#absolute-link')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(undefined)
 
     // Back to a history entry the app made before the router started
     await page.goto(getServerUrl() + '/')
@@ -345,6 +362,9 @@ function testRenderModes() {
     })
     // The page renders again, reading usePageContext()
     expect(await page.textContent('#clicks')).to.match(/^[1-9]\d* clicks? on \/mpa$/)
+    // A component first rendered in the browser reads the page's context too
+    await page.click('#show-details')
+    await autoRetry(async () => expect(await page.textContent('#details')).to.equal('Each link loads a new document, e.g. /mpa'))
     await page.click('a[href="/about"]')
     await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
     expect(await page.evaluate(() => (window as any).__marker)).to.equal(undefined)
@@ -382,6 +402,9 @@ function testServerFunctionsInBrowser(isDev: boolean) {
     expect(await page.evaluate(() => document.cookie)).to.include('countdown=3')
     await page.click('#countdown-11')
     await autoRetry(async () => expect(await page.textContent('#counted-down')).to.equal('Error: [vike-qwik] The server$() function failed'))
+    // Failing after its first value, it ends its stream with the error: the browser doesn't call it again
+    await page.click('#count-then-fail')
+    await autoRetry(async () => expect(await page.textContent('#counted-down')).to.equal('1 Error: [vike-qwik] The server$() function failed'))
   })
 
   test('server$(): a direct call while the page renders on the server, after an await too', async () => {

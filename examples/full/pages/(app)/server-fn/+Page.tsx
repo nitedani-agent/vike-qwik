@@ -1,5 +1,5 @@
 import { component$, Resource, useResource$, useSignal } from '@qwik.dev/core'
-import { countdown, countTo, getUserName, getVisits, greet } from './functions'
+import { countdown, countThenFail, countTo, getUserName, getVisits, greet } from './functions'
 
 export default component$(() => {
   const greeting = useSignal('')
@@ -50,6 +50,20 @@ export default component$(() => {
           Count down from {from}
         </button>
       ))}
+      <button
+        type="button"
+        id="count-then-fail"
+        onClick$={async () => {
+          countedDown.value = ''
+          try {
+            for await (const i of await countThenFail()) countedDown.value += `${i} `
+          } catch (err) {
+            countedDown.value += String(err)
+          }
+        }}
+      >
+        Count, then fail
+      </button>
       <p id="counted-down">{countedDown.value}</p>
     </>
   )

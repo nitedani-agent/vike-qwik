@@ -108,6 +108,15 @@ describe('writeFrames()', () => {
     await expect(writeFrames(values(), async (value) => JSON.stringify(value))).rejects.toThrow('Not logged in')
   })
 
+  test('an iterable failing after its first value ends the body with the frame of its error, and the body ends cleanly', async () => {
+    async function* values() {
+      yield 1
+      throw new Error('Not logged in')
+    }
+    const body = await writeFrames(values(), async (value) => JSON.stringify(value), undefined, async (err) => JSON.stringify(String(err)))
+    expect(await new Response(body).text()).toBe('1\n\0"Error: Not logged in"\n')
+  })
+
   test("each step of the iterable runs in `run`, e.g. in the request's context, its cancellation included", async () => {
     const storage = new AsyncLocalStorage<string>()
     const steps: (string | undefined)[] = []

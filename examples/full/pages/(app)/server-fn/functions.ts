@@ -29,6 +29,12 @@ export const countdown = server$(async function* (from: number) {
   for (let i = from; i >= 0; i--) yield i
 })
 
+// A failure after its first value: the browser gets that value, then the error
+export const countThenFail = server$(async function* () {
+  yield 1
+  throw new Error('Counting failed after 1')
+})
+
 export const getUserName = server$(function () {
   return (this.locals.user as { name: string } | null)?.name ?? null
 })
