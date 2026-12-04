@@ -1,0 +1,19 @@
+{
+  "name": "root",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "devDependencies": {
+    "@brillout/test-e2e": "^0.6.26",
+    "@brillout/test-types": "^0.1.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "build": "pnpm --filter vike-qwik build",
+    "test": "pnpm run test:unit && pnpm run test:types && pnpm run test:e2e",
+    "test:e2e": "test-e2e",
+    "test:types": "NPM_CONFIG_LOGLEVEL=error test-types",
+    "test:unit": "vitest run --root packages/vike-qwik"
+  }
+}

@@ -1,0 +1,14 @@
+packages:
+  - packages/*
+  - examples/*
+
+onlyBuiltDependencies:
+  - esbuild
+  - playwright-chromium
+
+allowBuilds:
+  esbuild: true
+  playwright-chromium: true
+
+overrides:
+  vike-qwik: link:./packages/vike-qwik/

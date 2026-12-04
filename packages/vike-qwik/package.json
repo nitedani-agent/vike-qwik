@@ -1,0 +1,106 @@
+{
+  "name": "vike-qwik",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nitedani/vike-qwik",
+    "directory": "packages/vike-qwik"
+  },
+  "homepage": "https://github.com/nitedani/vike-qwik#readme",
+  "bugs": "https://github.com/nitedani/vike-qwik/issues",
+  "description": "Qwik integration for Vike",
+  "type": "module",
+  "scripts": {
+    "dev": "tsdown --watch --sourcemap",
+    "build": "rm -rf dist lib && tsdown && vite build --mode lib && rm -rf lib/assets lib/q-manifest.json && tsc -p tsconfig.lib.json",
+    "prepack": "pnpm run build && cp ../../README.md ../../LICENSE.md ."
+  },
+  "qwik": "./lib/index.qwik.mjs",
+  "exports": {
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "default": "./dist/config.js"
+    },
+    "./types": {
+      "types": "./dist/types.d.ts"
+    },
+    "./usePageContext": {
+      "types": "./lib/qwik/usePageContext.d.ts",
+      "default": "./lib/usePageContext.qwik.mjs"
+    },
+    "./useData": {
+      "types": "./lib/qwik/useData.d.ts",
+      "default": "./lib/useData.qwik.mjs"
+    },
+    "./useConfig": {
+      "types": "./lib/qwik/useConfig.d.ts",
+      "default": "./lib/useConfig.qwik.mjs"
+    },
+    "./Config": {
+      "types": "./lib/qwik/Config.d.ts",
+      "default": "./lib/Config.qwik.mjs"
+    },
+    "./Head": {
+      "types": "./lib/qwik/Head.d.ts",
+      "default": "./lib/Head.qwik.mjs"
+    },
+    "./ClientOnly": {
+      "types": "./lib/qwik/ClientOnly.d.ts",
+      "default": "./lib/ClientOnly.qwik.mjs"
+    },
+    "./server": {
+      "types": "./lib/qwik/server.d.ts",
+      "default": "./lib/server.qwik.mjs"
+    },
+    "./__internal/VikeQwikRoot": {
+      "types": "./lib/qwik/VikeQwikRoot.d.ts",
+      "default": "./lib/VikeQwikRoot.qwik.mjs"
+    },
+    "./__internal/context": {
+      "types": "./lib/qwik/context.d.ts",
+      "default": "./lib/context.qwik.mjs"
+    },
+    "./__internal/clientCommit": {
+      "types": "./lib/qwik/clientCommit.d.ts",
+      "default": "./lib/clientCommit.qwik.mjs"
+    },
+    "./__internal/onRenderHtml": {
+      "types": "./dist/__internal/onRenderHtml.d.ts",
+      "default": "./dist/__internal/onRenderHtml.js"
+    },
+    "./__internal/onRenderClient": {
+      "types": "./dist/__internal/onRenderClient.d.ts",
+      "default": "./dist/__internal/onRenderClient.js"
+    },
+    "./__internal/middleware": {
+      "types": "./dist/__internal/middleware.d.ts",
+      "default": "./dist/__internal/middleware.js"
+    }
+  },
+  "files": [
+    "dist",
+    "lib"
+  ],
+  "keywords": [
+    "vike",
+    "qwik",
+    "resumability",
+    "ssr"
+  ],
+  "author": "",
+  "license": "MIT",
+  "peerDependencies": {
+    "@qwik.dev/core": "2.0.0-rc.5",
+    "vike": ">=0.4.271",
+    "vite": ">=8.4.1"
+  },
+  "devDependencies": {
+    "@qwik.dev/core": "2.0.0-rc.5",
+    "@types/node": "^24.0.0",
+    "tsdown": "^0.23.8",
+    "typescript": "^7.0.2",
+    "vike": "0.4.271",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

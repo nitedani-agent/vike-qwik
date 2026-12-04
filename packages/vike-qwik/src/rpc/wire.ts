@@ -1,0 +1,81 @@
+/** The query parameter, also in the X-QRL header, naming the server$() function a POST calls */
+export const QFN_KEY = 'qfunc'
+export const QWIK_JSON = 'application/qwik-json'
+export const QWIK_JSON_STREAM = 'text/qwik-json-stream'
+export const BODY_SIZE_LIMIT = 1024 * 1024
+
+/** The request's body as text, or null once it is over `limit` bytes: reads no further than that */
+export async function readBodyText(request: Request, limit: number): Promise<string | null> {
+  const length = request.headers.get('content-length')
+  if (length !== null && Number(length) > limit) {
+    void request.body?.cancel()
+    return null
+  }
+  if (!request.body) return ''
+  const reader = request.body.getReader()
+  const decoder = new TextDecoder()
+  let size = 0
+  let text = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return text + decoder.decode()
+      size += value.byteLength
+      if (size > limit) {
+        void reader.cancel()
+        return null
+      }
+      text += decoder.decode(value, { stream: true })
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+/** Splits a text/qwik-json-stream body into its frames, one serialized value per line, as they arrive */
+export async function* readFrames(body: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<string> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const onAbort = () => void reader.cancel(signal!.reason).catch(() => {})
+  signal?.addEventListener('abort', onAbort)
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop()!
+      yield* lines
+    }
+    buffer += decoder.decode()
+    if (buffer) yield buffer
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
+    // A consumer that stops early, or an aborted call, stops the server's iterator
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+}
+
+/** A text/qwik-json-stream body of the iterable's values, each serialized on a line of its own */
+export function writeFrames(
+  iterable: AsyncIterable<unknown>,
+  serialize: (value: unknown) => Promise<string>,
+): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder()
+  const iterator = iterable[Symbol.asyncIterator]()
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const { done, value } = await iterator.next()
+        if (done) controller.close()
+        else controller.enqueue(encoder.encode(`${await serialize(value)}\n`))
+      },
+      async cancel() {
+        await iterator.return?.()
+      },
+    },
+    { highWaterMark: 0 },
+  )
+}
