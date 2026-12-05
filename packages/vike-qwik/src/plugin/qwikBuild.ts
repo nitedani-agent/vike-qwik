@@ -69,12 +69,14 @@ async function qwikBuild(): Promise<Plugin[]> {
   wrapHook(qwikPostPlugin, 'hotUpdate', async function (this: any, original, ctx: HotUpdateOptions) {
     await original(ctx)
     const invalidated = new Set<EnvironmentModuleNode>()
-    const modules = ctx.modules.filter((mod) => {
-      if (!mod.file || !/\.[mc]?[jt]sx$/.test(mod.file)) return true
-      this.environment.moduleGraph.invalidateModule(mod, invalidated, ctx.timestamp, true)
-      return false
-    })
-    return modules.length === ctx.modules.length ? undefined : modules
+    const jsx = ctx.modules.filter((mod) => mod.file && /\.[mc]?[jt]sx$/.test(mod.file))
+    if (!jsx.length) return
+    for (const mod of jsx) this.environment.moduleGraph.invalidateModule(mod, invalidated, ctx.timestamp, true)
+    // Qwik announces the server's modules only, which lack a page the browser reached by client navigation
+    if (this.environment.name === 'client' && !ctx.server.environments.ssr?.moduleGraph.getModulesByFile(ctx.file)?.size) {
+      this.environment.hot.send({ type: 'custom', event: 'qwik:hmr', data: { files: jsx.map((mod) => mod.url.split('?')[0]), t: ctx.timestamp } })
+    }
+    return ctx.modules.filter((mod) => !jsx.includes(mod))
   })
   // Vike owns the HTML and the preview server
   delete qwikPostPlugin.transformIndexHtml

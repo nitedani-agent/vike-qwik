@@ -26,6 +26,8 @@ function testRun(cmd: `pnpm run ${'dev' | 'preview' | 'preview:static'}`) {
       (logSource === 'Browser Error' && logText.includes('the server responded with a status of 500')),
   })
 
+  // First: a server$() call loads every page on the server, and the HMR tests need a page only the browser loaded
+  if (isDev) testHmr()
   if (!isStatic) testServerFunctionHttp(isDev)
   testResumability(isDev)
   testHtml(isDev, isStatic)
@@ -39,7 +41,6 @@ function testRun(cmd: `pnpm run ${'dev' | 'preview' | 'preview:static'}`) {
   if (!isStatic) testServerFunctionsInBrowser(isDev)
   if (!isStatic) testRoutingAndErrors()
   if (!isStatic) testCsp()
-  if (isDev) testHmr()
 }
 
 function testServerFunctionHttp(isDev: boolean) {
@@ -508,6 +509,21 @@ function testHmr() {
     expect(await fetchHtml('/')).to.include('>Welcome, edited</h1>')
     editFileRevert()
     await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Welcome'))
+  })
+  test('HMR: an edited page reached by client navigation updates without a reload', async () => {
+    await page.goto(getServerUrl() + '/')
+    await page.evaluate(() => ((window as any).__marker = 42))
+    await clickWhenLoaded('a[href="/about"]')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
+    editFile('./pages/(app)/about/+Page.tsx', (s) => s.replace('>About</h1>', '>About, edited</h1>'))
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About, edited'))
+    await page.goBack()
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Welcome'))
+    await page.goForward()
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About, edited'))
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+    editFileRevert()
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
   })
   test("HMR: an edited module only <ClientOnly>'s children import updates without a reload", async () => {
     await page.goto(getServerUrl() + '/client-only')
