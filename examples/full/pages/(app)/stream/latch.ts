@@ -3,7 +3,7 @@ import { server$ } from 'vike-qwik/server'
 // The e2e test holds the resource of /stream?held until it requests /stream?release, see +middleware
 const holds = new Set<() => void>()
 
-// Called while the page renders, or from the browser after a client-side navigation: a client that disconnects lets go of its hold
+// Called while the page renders on the server: a client that disconnects lets go of its hold
 export const hold = server$(function () {
   const signal = this.pageContext?.abortSignal ?? this.request.signal
   return new Promise<void>((resolve) => {
