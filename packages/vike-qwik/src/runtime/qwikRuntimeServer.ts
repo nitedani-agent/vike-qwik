@@ -55,7 +55,7 @@ function renderRoot(options: RenderRootOptions, stream?: StreamWriter): Promise<
 type SsrContainer = { isStatic(): boolean; emitStateData(): unknown; emitVNodeData(segmentId?: string): unknown }
 
 // A handler-free root has no client reader for the Qwik state, which may contain nonserializable values.
-// TODO: remove once Qwik skips the state of a container without handlers (no Qwik issue yet)
+// TODO: remove once https://github.com/QwikDev/qwik/issues/9687 is released
 function skipStateIfStatic(container: unknown): void {
   const ssr = container as SsrContainer | undefined
   if (typeof ssr?.isStatic !== 'function' || typeof ssr.emitStateData !== 'function' || typeof ssr.emitVNodeData !== 'function') {

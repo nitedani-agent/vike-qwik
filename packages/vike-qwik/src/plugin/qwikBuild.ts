@@ -34,7 +34,7 @@ async function qwikBuild(): Promise<Plugin[]> {
     if (output && !Array.isArray(output)) {
       // Vike asserts its own asset names
       const { assetFileNames: _assetFileNames, ...clientOutput } = output as Record<string, any>
-      // Rolldown warns about a group without a name; TODO: remove once Qwik names its group
+      // Rolldown warns about a group without a name; TODO: remove once https://github.com/QwikDev/qwik/issues/9686 is released
       const groups = clientOutput.codeSplitting?.groups
       if (Array.isArray(groups)) {
         clientOutput.codeSplitting = {

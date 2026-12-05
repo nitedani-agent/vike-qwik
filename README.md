@@ -47,8 +47,8 @@ It supports `@qwik.dev/core` `2.0.0-rc.5`, Vike 0.4.271+ and Vite 8.4.1+. A `+Pa
 
 - **Resumability**: a server-rendered page resumes in the browser without hydrating its components. A component's code runs when the user interacts with it.
   - Qwik can still run client work at startup, e.g. a `useVisibleTask$()` with `strategy: 'document-ready'`. By default, `useVisibleTask$()` waits until its element is visible, and so does `<ClientOnly>`.
-- **Client routing**: on a server-rendered page, Vike's router loads on the first link click or back/forward navigation. Until then, Vike loads only the small part of its client that starts the router. A `+Layout` keeps its state and context across navigation.
-  - `navigate()` and `prefetch()` from `vike/client/router` load the router too.
+- **Client routing**: on a server-rendered page, Vike's router loads on the first link click, back/forward navigation, or `vike/client/router` import. Until then, Vike loads only the small part of its client that starts the router. A `+Layout` keeps its state and context across navigation.
+  - Importing `vike/client/router` (for `navigate()` or `prefetch()`) loads the router too.
   - `clientRouting: false` loads each page as a new document. A server-rendered page then loads Vike's client only with `clientHooks: true`, e.g. for [`+onHydrationEnd`](https://vike.dev/onHydrationEnd).
   - `clientHooks: false` leaves out Vike's client. A page without Vike's client has no script, unless a component has a handler.
   - `ssr: false` renders the page only in the browser, with Vike's client, so it can't be combined with `clientHooks: false`.
