@@ -2,6 +2,8 @@ export { createHtmlStream }
 
 import type { StreamWriter } from '@qwik.dev/core/internal'
 
+const HIGH_WATER_MARK = 64 * 1024
+
 /**
  * The page's HTML as a Web stream, from what Qwik writes. Each time the render waits (e.g. for a useResource$()), what
  * it wrote so far is sent; the first time is `shellReady`, when the head can still take what the components set, and
@@ -12,10 +14,10 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
   let controller!: ReadableStreamDefaultController<Uint8Array>
   let pending = ''
   let flushTimer: ReturnType<typeof setTimeout> | undefined
-  let drained: PromiseWithResolvers<void> | undefined
+  let drained: Deferred | undefined
   // Closed, errored, or cancelled by its reader: Qwik's next write() ends its render
   let isDone = false
-  const shellReady = Promise.withResolvers<void>()
+  const shellReady = deferred()
   const stop = (err: unknown) => {
     isDone = true
     clearTimeout(flushTimer)
@@ -38,12 +40,13 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
       },
       cancel: () => stop(new Error('[vike-qwik] The HTML stream was cancelled')),
     },
-    new ByteLengthQueuingStrategy({ highWaterMark: 64 * 1024 }),
+    new ByteLengthQueuingStrategy({ highWaterMark: HIGH_WATER_MARK }),
   )
   if (abortSignal?.aborted) onAbort()
   else abortSignal?.addEventListener('abort', onAbort)
   let isShell = true
   const flush = () => {
+    clearTimeout(flushTimer)
     flushTimer = undefined
     if (isShell) {
       isShell = false
@@ -62,9 +65,12 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
       // Ends Qwik's render: nobody reads it anymore
       if (isDone) throw new Error('[vike-qwik] The HTML stream was cancelled')
       pending += chunk
-      flushTimer ??= setTimeout(flush, 0)
+      // A small shell waits a turn, so that the components' useConfig() can still set the root's attributes
+      if (pending.length >= HIGH_WATER_MARK) flush()
+      else flushTimer ??= setTimeout(flush, 0)
+      if (isDone) throw new Error('[vike-qwik] The HTML stream was cancelled')
       if ((controller.desiredSize ?? 0) > 0) return
-      return (drained ??= Promise.withResolvers()).promise
+      return (drained ??= deferred()).promise
     },
   }
   return {
@@ -80,4 +86,16 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
     },
     fail,
   }
+}
+
+type Deferred = ReturnType<typeof deferred>
+
+function deferred() {
+  let resolve!: () => void
+  let reject!: (err: unknown) => void
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
 }

@@ -1,5 +1,5 @@
 import { getEventListeners } from 'node:events'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { createHtmlStream } from './htmlStream.js'
 
 test("a shell that doesn't transform rejects shellReady and errors the stream, and stops the render", async () => {
@@ -55,4 +55,68 @@ test("the reader's cancel() stops the render and removes the abort listener", as
   await htmlStream.readable.cancel()
   expect(getEventListeners(abortController.signal, 'abort')).toHaveLength(0)
   expect(() => htmlStream.writer.write('<p>')).toThrow()
+})
+
+test('runs without Promise.withResolvers(), as on Node.js 20', async () => {
+  const { withResolvers } = Promise
+  ;(Promise as any).withResolvers = undefined
+  try {
+    const htmlStream = createHtmlStream(undefined, (html) => html)
+    const drained = htmlStream.writer.write('x'.repeat(64 * 1024))
+    await htmlStream.shellReady
+    const reader = htmlStream.readable.getReader()
+    expect((await reader.read()).value).toHaveLength(64 * 1024)
+    await drained
+    htmlStream.end('<p id="after"></p>')
+    expect(new TextDecoder().decode((await reader.read()).value)).to.equal('<p id="after"></p>')
+    expect((await reader.read()).done).to.equal(true)
+  } finally {
+    Promise.withResolvers = withResolvers
+  }
+})
+
+test('a small shell waits a turn for the root attributes, and a synchronous end leaves no timer behind', () => {
+  vi.useFakeTimers()
+  try {
+    const getShell = vi.fn((html: string) => html)
+    const htmlStream = createHtmlStream(undefined, getShell)
+    htmlStream.writer.write('<div id="root"></div>')
+    expect(getShell).not.toHaveBeenCalled()
+    htmlStream.end('')
+    expect(getShell).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).to.equal(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('synchronous writes wait for the reader once 64 KiB are staged, and arrive in order', async () => {
+  const getShell = vi.fn((html: string) => html.replace('<div id="root">', '<div id="root" lang="en">'))
+  const htmlStream = createHtmlStream(undefined, getShell)
+  const chunk = (i: number) => String(i % 10).repeat(16 * 1024)
+  expect(htmlStream.writer.write('<div id="root">')).to.equal(undefined)
+  expect(htmlStream.writer.write(chunk(1))).to.equal(undefined)
+  expect(htmlStream.writer.write(chunk(2))).to.equal(undefined)
+  expect(htmlStream.writer.write(chunk(3))).to.equal(undefined)
+  const drained = htmlStream.writer.write(chunk(4))
+  expect(drained).toBeInstanceOf(Promise)
+  expect(await Promise.race([drained, 'pending'])).to.equal('pending')
+  // The render goes on as Qwik's does: it waits whenever write() asks it to
+  const render = (async () => {
+    await drained
+    for (let i = 5; i <= 40; i++) await htmlStream.writer.write(chunk(i))
+    htmlStream.end('</div>')
+  })()
+  let html = ''
+  const decoder = new TextDecoder()
+  const reader = htmlStream.readable.getReader()
+  for (let r = await reader.read(); !r.done; r = await reader.read()) {
+    html += decoder.decode(r.value, { stream: true })
+    await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+  await render
+  let expected = '<div id="root" lang="en">'
+  for (let i = 1; i <= 40; i++) expected += chunk(i)
+  expect(html === expected + '</div>').to.equal(true)
+  expect(getShell).toHaveBeenCalledOnce()
 })
