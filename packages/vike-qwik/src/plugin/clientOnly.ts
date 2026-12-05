@@ -143,6 +143,7 @@ type Scope = { names: Set<string>; parent: Scope | undefined }
 
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])
 const BLOCKS = new Set(['BlockStatement', 'StaticBlock', 'SwitchStatement', 'ForStatement', 'ForInStatement', 'ForOfStatement'])
+const TS_VALUES = new Set(['TSEnumDeclaration', 'TSEnumBody', 'TSEnumMember', 'TSModuleDeclaration', 'TSModuleBlock'])
 
 /** The identifiers reading a binding of the module's top level, e.g. an import's, rather than one a function, block or catch clause declares */
 function getModuleReferences(program: Node): Set<Node> {
@@ -151,8 +152,8 @@ function getModuleReferences(program: Node): Set<Node> {
   const visitPattern = (pattern: Node, scope: Scope | undefined) => walkPattern(pattern, () => {}, (node, parent, key) => visit(node, scope, parent, key))
   const visit = (node: Node, scope: Scope | undefined, parent: Node, key: string): void => {
     if (node.type === 'ImportDeclaration' || (node.type.startsWith('Export') && node.source)) return
-    // TypeScript's nodes are types, but for the expressions they wrap, e.g. `x as T`
-    if (node.type.startsWith('TS') && !node.expression) return
+    // TypeScript's nodes are erased, but for enums, namespaces and the expressions they wrap, e.g. `x as T`
+    if (node.type.startsWith('TS') && !node.expression && !TS_VALUES.has(node.type)) return
     if (node.type === 'Identifier' || node.type === 'JSXIdentifier') {
       if (isReference(parent, key) && !isLocal(node.name, scope)) references.add(node)
       return

@@ -72,6 +72,18 @@ export default () => <><h1 A="x">{labels.A}</h1><ClientOnly><A />{B}</ClientOnly
   expect(result).toContain(`import { unused } from './unused'`)
 })
 
+test('an enum or namespace reads its initializers at runtime, unlike its member names and a type query', () => {
+  const code = `import { ClientOnly } from 'vike-qwik/ClientOnly'
+import { OK } from './codes'
+import { CREATED } from './created'
+import { OnlyClient } from './OnlyClient'
+enum HttpStatus { OnlyClient = OK }
+namespace Codes { export const created = CREATED }
+type T = typeof OnlyClient | typeof Codes
+export default () => <ClientOnly><OnlyClient />{OK}{CREATED}{HttpStatus.OnlyClient}{Codes.created}</ClientOnly>`
+  expect(imported(transformClientOnly(code, 'Page.tsx'))).toEqual(['./OnlyClient'])
+})
+
 test('a local binding shadowing <ClientOnly> or an import is neither', () => {
   const code = `import { ClientOnly as Deferred } from 'vike-qwik/ClientOnly'
 import { Shell } from './Shell'
