@@ -1,5 +1,5 @@
 // virtual:vike-qwik:views loads a page's components in the browser; as a client build entry, it builds every page's handlers
-export { views }
+export { views, toModuleUrl }
 
 import path from 'node:path'
 import type { Plugin, ResolvedConfig } from 'vite'
@@ -61,6 +61,11 @@ export async function loadView(pageId) {
 }
 
 function toDevUrl(id: string, { root, base }: ResolvedConfig): string {
-  const url = id.startsWith(`${root}/`) ? id.slice(root.length) : path.isAbsolute(id) ? path.posix.join('/@fs/', id) : `/@id/${id.replace('\0', '__x00__')}`
-  return base.replace(/\/$/, '') + url
+  const url = toModuleUrl(id, root)
+  return base.replace(/\/$/, '') + (url.startsWith('/') ? url : `/@id/${url.replace('\0', '__x00__')}`)
+}
+
+// The module's URL in Vite's dev module graph: its browser URL without base and /@id/
+function toModuleUrl(id: string, root: string): string {
+  return id.startsWith(`${root}/`) ? id.slice(root.length) : path.isAbsolute(id) ? path.posix.join('/@fs/', id) : id
 }

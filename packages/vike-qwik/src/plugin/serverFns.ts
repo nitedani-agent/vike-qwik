@@ -5,6 +5,7 @@ import path from 'node:path'
 import type { DevEnvironment, Environment, Plugin, Rollup } from 'vite'
 import { getPageConfigs, getPageParts } from './pageParts.js'
 import { readClientManifest } from './qwikBuild.js'
+import { toModuleUrl } from './views.js'
 
 const SERVER_FNS_ID = 'virtual:vike-qwik:server-fns'
 const RESOLVED_ID = `\0${SERVER_FNS_ID}`
@@ -76,7 +77,7 @@ async function getClientDeclarations(client: DevEnvironment, pageParts: Import[]
   for (let id = queue.shift(); id; id = queue.shift()) {
     if (seen.has(id) || isQwik(id)) continue
     seen.add(id)
-    const result = await client.transformRequest(id)
+    const result = await client.transformRequest(toModuleUrl(id, client.config.root))
     if (result?.code.match(SERVER_QRL_CALL)) declarations.push({ id, importer: undefined })
     for (const imported of client.moduleGraph.getModuleById(id)?.importedModules ?? []) if (imported.id) queue.push(imported.id)
   }
@@ -88,7 +89,7 @@ async function loadModule(context: Rollup.PluginContext & { environment: any }, 
   if (context.environment.mode === 'dev') {
     // Vite's dev server gives this.load()'s modules no code
     const environment = context.environment as DevEnvironment
-    const result = await environment.transformRequest(id)
+    const result = await environment.transformRequest(toModuleUrl(id, environment.config.root))
     const module = environment.moduleGraph.getModuleById(id)
     return { code: result?.code ?? '', imports: [...(module?.importedModules ?? [])].flatMap((m) => (m.id ? [m.id] : [])) }
   }

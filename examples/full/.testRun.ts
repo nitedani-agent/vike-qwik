@@ -535,6 +535,24 @@ function testHmr() {
     editFileRevert()
     await autoRetry(async () => expect(await page.textContent('#browser-only')).to.include('Rendered at'))
   })
+  test('HMR: a page reached by client navigation after a server$() call updates without a reload', async () => {
+    // Looking the function up transforms every page for the browser and the server before the browser requests this one
+    const res = await fetch(getServerUrl() + '/server-fn?qfunc=unknown', {
+      method: 'POST',
+      body: GREET_ARGS,
+      headers: { 'content-type': 'application/qwik-json', 'sec-fetch-site': 'same-origin', 'x-qrl': 'unknown' },
+    })
+    expect(res.status).to.equal(404)
+    await page.goto(getServerUrl() + '/')
+    await page.evaluate(() => ((window as any).__marker = 42))
+    await clickWhenLoaded('a[href="/untitled"]')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Untitled'))
+    editFile('./pages/(app)/untitled/+Page.tsx', (s) => s.replace('<h1>Untitled</h1>', '<h1>Untitled, edited</h1>'))
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Untitled, edited'))
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+    editFileRevert()
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Untitled'))
+  })
 }
 
 // Qwik's loader is a module script: a click before it ran is lost
