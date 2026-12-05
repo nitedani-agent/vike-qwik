@@ -126,7 +126,7 @@ test('after the shell, synchronous writes wait for the reader once 64 KiB of UTF
   const drained = htmlStream.writer.write(wide)
   expect(drained).toBeInstanceOf(Promise)
   expect(await Promise.race([drained, 'pending'])).to.equal('pending')
-  expect((await reader.read()).value).toHaveLength(16500)
+  expect((await reader.read()).value).toHaveLength(66000)
   await drained
   htmlStream.end('</div>')
 })
@@ -160,4 +160,33 @@ test('a render that waits whenever write() asks it to reaches a slow reader whol
   for (let i = 1; i <= 40; i++) expected += chunk(i)
   expect(html === expected + '</div>').to.equal(true)
   expect(getShell).toHaveBeenCalledOnce()
+})
+
+test('after the shell, the writes of a turn reach the reader as one chunk', async () => {
+  const htmlStream = createHtmlStream(undefined, (html) => html)
+  htmlStream.writer.write('<ul>')
+  await htmlStream.shellReady
+  const reader = htmlStream.readable.getReader()
+  await reader.read()
+  for (let i = 0; i < 1000; i++) expect(htmlStream.writer.write('<li>x</li>')).to.equal(undefined)
+  expect(new TextDecoder().decode((await reader.read()).value)).to.equal('<li>x</li>'.repeat(1000))
+  htmlStream.end('</ul>')
+})
+
+test('a surrogate pair split between two writes reaches the reader whole, after a turn or a 64 KiB flush', async () => {
+  const htmlStream = createHtmlStream(undefined, (html) => html)
+  htmlStream.writer.write('<p>')
+  await htmlStream.shellReady
+  htmlStream.writer.write('A😀B'.slice(0, 2))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  htmlStream.writer.write('A😀B'.slice(2))
+  // 65,533 bytes, 'A' and the pair's first half fill the 64 KiB
+  expect(htmlStream.writer.write('x'.repeat(65533) + 'A😀B'.slice(0, 2))).toBeInstanceOf(Promise)
+  htmlStream.writer.write('A😀B'.slice(2))
+  htmlStream.end('</p>')
+  let html = ''
+  const decoder = new TextDecoder()
+  const reader = htmlStream.readable.getReader()
+  for (let r = await reader.read(); !r.done; r = await reader.read()) html += decoder.decode(r.value, { stream: true })
+  expect(html === `<p>A😀B${'x'.repeat(65533)}A😀B</p>`).to.equal(true)
 })

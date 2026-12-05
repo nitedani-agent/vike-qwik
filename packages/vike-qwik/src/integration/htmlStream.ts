@@ -12,7 +12,9 @@ const HIGH_WATER_MARK = 64 * 1024
 function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html: string) => string) {
   const encoder = new TextEncoder()
   let controller!: ReadableStreamDefaultController<Uint8Array>
+  // What Qwik wrote that isn't sent yet, and its size in UTF-8
   let pending = ''
+  let pendingBytes = 0
   let flushTimer: ReturnType<typeof setTimeout> | undefined
   let drained: Deferred | undefined
   // Closed, errored, or cancelled by its reader: Qwik's next write() ends its render
@@ -45,30 +47,39 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
   if (abortSignal?.aborted) onAbort()
   else abortSignal?.addEventListener('abort', onAbort)
   let isShell = true
-  const flushShell = () => {
+  const flush = (isFinal = false) => {
     clearTimeout(flushTimer)
     flushTimer = undefined
-    isShell = false
-    try {
-      pending = getShell(pending)
-    } catch (err) {
-      return fail(err)
+    let html = pending
+    if (isShell) {
+      isShell = false
+      try {
+        html = getShell(html)
+      } catch (err) {
+        return fail(err)
+      }
     }
-    if (pending && !isDone) controller.enqueue(encoder.encode(pending))
-    pending = ''
+    // A surrogate pair that Qwik splits between two writes is encoded once whole
+    const last = html.charCodeAt(html.length - 1)
+    pending = !isFinal && last >= 0xd800 && last <= 0xdbff ? html.slice(-1) : ''
+    pendingBytes = utf8Length(pending)
+    html = html.slice(0, html.length - pending.length)
+    if (html && !isDone) controller.enqueue(encoder.encode(html))
     shellReady.resolve()
   }
   const writer: StreamWriter = {
     write(chunk) {
       // Ends Qwik's render: nobody reads it anymore
       if (isDone) throw new Error('[vike-qwik] The HTML stream was cancelled')
+      pending += chunk
       if (isShell) {
         // The shell waits a turn, so that the components' useConfig() can still set the root's attributes
-        pending += chunk
-        flushTimer ??= setTimeout(flushShell, 0)
+        flushTimer ??= setTimeout(flush, 0)
         return
       }
-      if (chunk) controller.enqueue(encoder.encode(chunk))
+      pendingBytes += utf8Length(chunk)
+      if (pendingBytes >= HIGH_WATER_MARK) flush()
+      else flushTimer ??= setTimeout(flush, 0)
       if ((controller.desiredSize ?? 0) > 0) return
       return (drained ??= deferred()).promise
     },
@@ -79,15 +90,23 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
     shellReady: shellReady.promise,
     /** Sends `tail` after the rest, and closes the stream */
     end(tail: string) {
-      if (isShell) {
-        pending += tail
-        flushShell()
-      } else if (tail && !isDone) controller.enqueue(encoder.encode(tail))
+      pending += tail
+      flush(true)
       if (!isDone) controller.close()
       stop(undefined)
     },
     fail,
   }
+}
+
+// A surrogate pair counts 2 bytes per half, so that a pair split between two writes adds up to its 4
+function utf8Length(text: string) {
+  let length = text.length
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code >= 0x80) length += code < 0x800 || (code >= 0xd800 && code <= 0xdfff) ? 1 : 2
+  }
+  return length
 }
 
 type Deferred = ReturnType<typeof deferred>
