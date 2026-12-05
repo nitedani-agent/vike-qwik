@@ -44,6 +44,42 @@ export default () => <ClientOnly fallback={shared}><A /><B /><C /><D />{e as E}<
   expect(transformClientOnly(code.replace('ClientOnly }', 'Other }'), 'Page.tsx')).toBe(undefined)
 })
 
+test('a property, label, attribute or type named as an import reads no binding of it, nor does an unread import', () => {
+  const code = `import { ClientOnly } from 'vike-qwik/ClientOnly'
+import { A } from './A'
+import { B } from './B'
+import { unused } from './unused'
+type T = typeof A | { A: string }
+class K { A = 1; static A() {} }
+const labels = { A: 'Widget' }
+A: for (;;) break A
+export default () => <><h1 A="x">{labels.A}</h1><ClientOnly><A />{B}</ClientOnly>{{ B }}</>`
+  expect(transformClientOnly(code, 'Page.tsx')?.clientOnlyImports).toEqual(new Set(['./A']))
+})
+
+test('a local binding shadowing <ClientOnly> or an import is neither', () => {
+  const code = `import { ClientOnly as Deferred } from 'vike-qwik/ClientOnly'
+import { Shell } from './Shell'
+import { A } from './A'
+import { B } from './B'
+function local(A) {
+  const Deferred = Shell
+  return <Deferred><A /></Deferred>
+}
+const f = ({ B } = {}) => { { var Deferred } return <Deferred>{B}</Deferred> }
+try {} catch ({ Deferred }) { <Deferred>x</Deferred> }
+export default () => <Deferred><A /><B /></Deferred>`
+  const result = transformClientOnly(code, 'Page.tsx')
+  expect(result?.code.split('\n').slice(4).join('\n')).toBe(`function local(A) {
+  const Deferred = Shell
+  return <Deferred><A /></Deferred>
+}
+const f = ({ B } = {}) => { { var Deferred } return <Deferred>{B}</Deferred> }
+try {} catch ({ Deferred }) { <Deferred>x</Deferred> }
+export default () => <Deferred _render$={client$(() => <><A /><B /></>)} />`)
+  expect(result?.clientOnlyImports).toEqual(new Set(['./A', './B']))
+})
+
 test('removeImports() removes only the side-effect imports of the given modules', () => {
   const code = `import "./A";
 import "./B";
