@@ -79,6 +79,10 @@
     "./__internal/middleware": {
       "types": "./dist/__internal/middleware.d.ts",
       "default": "./dist/__internal/middleware.js"
+    },
+    "./__internal/onCreatePageContext.ssr": {
+      "types": "./dist/__internal/onCreatePageContext.ssr.d.ts",
+      "default": "./dist/__internal/onCreatePageContext.ssr.js"
     }
   },
   "files": [

@@ -10,6 +10,8 @@ const vikeQwik: Config = {
 
   onRenderHtml: 'import:vike-qwik/__internal/onRenderHtml:onRenderHtml',
   onRenderClient: 'import:vike-qwik/__internal/onRenderClient:onRenderClient',
+  // .ssr: Vike runs it on the server without making client navigation fetch pageContext.json
+  onCreatePageContext: 'import:vike-qwik/__internal/onCreatePageContext.ssr:onCreatePageContext',
   middleware: ['import:vike-qwik/__internal/middleware:cookiesMiddleware', 'import:vike-qwik/__internal/middleware:serverFunctionMiddleware'],
   passToClient: ['_configViaHook'],
 

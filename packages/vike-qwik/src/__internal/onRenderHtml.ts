@@ -11,7 +11,7 @@ import { createHtmlStream } from '../integration/htmlStream.js'
 import { getPageContextView, getPassToClient } from '../integration/pageContextView.js'
 import { setConfigViaHook } from '../integration/setConfigViaHook.js'
 import { renderHeadHtml, renderRoot, type RenderRootOptions } from '../runtime/qwikRuntimeServer.js'
-import { createCookies } from '../rpc/cookies.js'
+import { noCookies } from '../rpc/cookies.js'
 import { runWithRequestContext } from 'vike-qwik/__internal/requestContextStorage'
 import type { RequestContext } from '../rpc/requestContext.js'
 import type { HtmlInjection, Viewport } from '../types/Config.js'
@@ -199,12 +199,3 @@ function getPrerenderRequest(pageContext: PageContext): Request {
   const headers = new Headers((pageContext.headersOriginal ?? pageContext.headers ?? {}) as HeadersInit)
   return new Request(new URL(pageContext.urlOriginal, `http://${headers.get('host') ?? 'localhost'}`), { headers })
 }
-
-const noCookies = createCookies({
-  requestCookie: null,
-  responseHeaders: () => [],
-  assertCanSet() {
-    throw new Error("[vike-qwik] Can't set a cookie while pre-rendering, which has no response")
-  },
-  append() {},
-})

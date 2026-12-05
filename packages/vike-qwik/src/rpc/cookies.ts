@@ -62,6 +62,16 @@ export function createCookies(source: CookieSource): Cookies {
   return cookies
 }
 
+/** pageContext.cookies while pre-rendering, which has no request nor response */
+export const noCookies = createCookies({
+  requestCookie: null,
+  responseHeaders: () => [],
+  assertCanSet() {
+    throw new Error("[vike-qwik] Can't set a cookie while pre-rendering, which has no response")
+  },
+  append() {},
+})
+
 // A valid Max-Age wins over Expires, see RFC 6265
 function isExpiredSetCookie(setCookie: string): boolean {
   const maxAge = /;\s*max-age=(-?\d+)\s*(;|$)/i.exec(setCookie)?.[1]

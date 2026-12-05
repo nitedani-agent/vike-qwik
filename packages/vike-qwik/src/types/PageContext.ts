@@ -4,11 +4,15 @@ import type { Cookies } from '../rpc/cookies.js'
 declare global {
   namespace Vike {
     interface PageContextServer {
-      /** The request's cookies; `set()` and `delete()` answer with a `Set-Cookie` header. */
+      /**
+       * The request's cookies; `set()` and `delete()` answer with a `Set-Cookie` header.
+       *
+       * While pre-rendering, which has no request, it reads no cookie and `set()` and `delete()` throw; your own `+onCreatePageContext` runs before it's set.
+       */
       cookies: Cookies
       /** The page rendered to HTML, set before `+onAfterRenderHtml`. */
       pageHtmlString?: string
-      /** The page rendered to an HTML stream (`+stream: true`), set before `+onAfterRenderHtml`. */
+      /** The page rendered to an HTML stream (`+stream: true`), set before `+onAfterRenderHtml` once its shell is ready: what follows a pending `useResource$()` still streams. */
       pageHtmlStream?: ReadableStream<Uint8Array>
     }
   }

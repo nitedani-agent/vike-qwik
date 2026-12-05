@@ -6,8 +6,8 @@ export async function data(pageContext: PageContextServer) {
   pageContext._moviesSource = 'the example data'
   return {
     movies: ['A New Hope', 'The Empire Strikes Back', 'Return of the Jedi'],
-    // The session token itself stays on the server
-    isLoggedIn: !!pageContext.user?.sessionToken,
+    // The session token itself stays on the server; pre-rendering reads no cookies
+    isLoggedIn: !!pageContext.cookies.get('session'),
   }
 }
 

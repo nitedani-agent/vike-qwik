@@ -46,7 +46,7 @@ declare global {
       stream?: boolean
       /** Runs on the server before the page renders to HTML. https://vike.dev/onBeforeRenderHtml */
       onBeforeRenderHtml?: ((pageContext: PageContextServer_) => void) | ImportString
-      /** Runs on the server after the page rendered to HTML. https://vike.dev/onAfterRenderHtml */
+      /** Runs on the server after the page rendered to HTML: with `+stream: true`, once its shell is ready. https://vike.dev/onAfterRenderHtml */
       onAfterRenderHtml?: ((pageContext: PageContextServer_) => void) | ImportString
       /** Runs in the browser before the page renders: on client navigation and for `ssr: false`. https://vike.dev/onBeforeRenderClient */
       onBeforeRenderClient?: ((pageContext: PageContextClient_) => void) | ImportString
