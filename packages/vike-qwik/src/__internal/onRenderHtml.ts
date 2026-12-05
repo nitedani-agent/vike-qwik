@@ -108,14 +108,14 @@ async function renderPageRoot(
 }
 
 async function getHeadHtml(pageContext: PageContext, nonce: string | null) {
+  const heads = await Promise.all(
+    (pageContext.config.Head ?? []).map((Head) => (typeof Head === 'function' ? Head(pageContext) : Head)),
+  )
   const favicon = getHeadSetting<string | null>('favicon', pageContext)
   const title = getHeadSetting<string | null>('title', pageContext)
   const description = getHeadSetting<string | null>('description', pageContext)
   const image = getHeadSetting<string | null>('image', pageContext)
   const viewport = getHeadSetting<Viewport>('viewport', pageContext)
-  const heads = await Promise.all(
-    (pageContext.config.Head ?? []).map((Head) => (typeof Head === 'function' ? Head(pageContext) : Head)),
-  )
   // From here on, the components' useConfig() can only change the title
   pageContext._headAlreadySet = true
   const headElementsHtml = [...heads, ...(pageContext._configViaHook?.Head ?? [])]
