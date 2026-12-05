@@ -19,6 +19,11 @@ export default component$(() => {
       <main>
         <Slot />
       </main>
+      <footer>
+        <a href="/about" id="about-link" onClick$={() => console.log('[analytics] Clicked the link to /about')}>
+          <span>Read about vike-qwik</span>
+        </a>
+      </footer>
     </div>
   )
 })

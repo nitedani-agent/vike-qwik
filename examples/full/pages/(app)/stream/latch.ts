@@ -5,16 +5,16 @@ const holds = new Set<() => void>()
 
 // Called while the page renders on the server: a client that disconnects lets go of its hold
 export const hold = server$(function () {
-  const signal = this.pageContext?.abortSignal ?? this.request.signal
+  const signal = this.pageContext?.abortSignal
   return new Promise<void>((resolve) => {
-    if (signal.aborted) return resolve()
+    if (signal?.aborted) return resolve()
     const release = () => {
       holds.delete(release)
-      signal.removeEventListener('abort', release)
+      signal?.removeEventListener('abort', release)
       resolve()
     }
     holds.add(release)
-    signal.addEventListener('abort', release)
+    signal?.addEventListener('abort', release)
   })
 })
 

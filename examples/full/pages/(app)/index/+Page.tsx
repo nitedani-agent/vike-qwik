@@ -33,9 +33,6 @@ export default component$(() => {
       >
         {prefetched.value ? 'Prefetched /about' : 'Prefetch /about'}
       </button>
-      <a href="/about" id="about-link" onClick$={() => console.log('[analytics] Clicked the link to /about')}>
-        <span>Read about vike-qwik</span>
-      </a>
     </>
   )
 })

@@ -247,8 +247,9 @@ function testRouterStart(isDev: boolean) {
     await page.evaluate(() => ((window as any).__marker = 42))
     await clickWhenLoaded('#about-link span')
     await autoRetry(async () => expect(await page.textContent('h1')).to.equal('About'))
+    await autoRetry(async () => expect(analytics).to.deep.equal(['[analytics] Clicked the link to /about']))
     page.off('console', onConsole)
-    expect(analytics).to.deep.equal(['[analytics] Clicked the link to /about'])
+    expect(analytics).to.have.length(1)
     expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
 
     // As with Vike's link handler, a link with an absolute URL loads a document, though on the same origin
