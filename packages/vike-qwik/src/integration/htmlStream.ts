@@ -5,9 +5,9 @@ import type { StreamWriter } from '@qwik.dev/core/internal'
 const HIGH_WATER_MARK = 64 * 1024
 
 /**
- * The page's HTML as a Web stream, from what Qwik writes. Each time the render waits (e.g. for a useResource$()), what
- * it wrote so far is sent; the first time is `shellReady`, when the head can still take what the components set, and
- * `getShell()` can still change what Qwik wrote.
+ * The page's HTML as a Web stream, from what Qwik writes. What the render writes before it first waits (e.g. for a
+ * useResource$()) is the shell, sent at `shellReady`, when the head can still take what the components set, and
+ * `getShell()` can still change what Qwik wrote; what it writes later is sent as it comes.
  */
 function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html: string) => string) {
   const encoder = new TextEncoder()
@@ -45,16 +45,14 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
   if (abortSignal?.aborted) onAbort()
   else abortSignal?.addEventListener('abort', onAbort)
   let isShell = true
-  const flush = () => {
+  const flushShell = () => {
     clearTimeout(flushTimer)
     flushTimer = undefined
-    if (isShell) {
-      isShell = false
-      try {
-        pending = getShell(pending)
-      } catch (err) {
-        return fail(err)
-      }
+    isShell = false
+    try {
+      pending = getShell(pending)
+    } catch (err) {
+      return fail(err)
     }
     if (pending && !isDone) controller.enqueue(encoder.encode(pending))
     pending = ''
@@ -64,11 +62,13 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
     write(chunk) {
       // Ends Qwik's render: nobody reads it anymore
       if (isDone) throw new Error('[vike-qwik] The HTML stream was cancelled')
-      pending += chunk
-      // A small shell waits a turn, so that the components' useConfig() can still set the root's attributes
-      if (pending.length >= HIGH_WATER_MARK) flush()
-      else flushTimer ??= setTimeout(flush, 0)
-      if (isDone) throw new Error('[vike-qwik] The HTML stream was cancelled')
+      if (isShell) {
+        // The shell waits a turn, so that the components' useConfig() can still set the root's attributes
+        pending += chunk
+        flushTimer ??= setTimeout(flushShell, 0)
+        return
+      }
+      if (chunk) controller.enqueue(encoder.encode(chunk))
       if ((controller.desiredSize ?? 0) > 0) return
       return (drained ??= deferred()).promise
     },
@@ -79,8 +79,10 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
     shellReady: shellReady.promise,
     /** Sends `tail` after the rest, and closes the stream */
     end(tail: string) {
-      pending += tail
-      flush()
+      if (isShell) {
+        pending += tail
+        flushShell()
+      } else if (tail && !isDone) controller.enqueue(encoder.encode(tail))
       if (!isDone) controller.close()
       stop(undefined)
     },

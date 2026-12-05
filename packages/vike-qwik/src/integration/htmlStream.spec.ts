@@ -75,33 +75,74 @@ test('runs without Promise.withResolvers(), as on Node.js 20', async () => {
   }
 })
 
-test('a small shell waits a turn for the root attributes, and a synchronous end leaves no timer behind', () => {
+test('a synchronous end, in the shell or after it, leaves no timer behind', () => {
   vi.useFakeTimers()
   try {
     const getShell = vi.fn((html: string) => html)
-    const htmlStream = createHtmlStream(undefined, getShell)
-    htmlStream.writer.write('<div id="root"></div>')
+    const inShell = createHtmlStream(undefined, getShell)
+    inShell.writer.write('<div id="root"></div>')
     expect(getShell).not.toHaveBeenCalled()
-    htmlStream.end('')
+    inShell.end('')
     expect(getShell).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).to.equal(0)
+
+    const afterShell = createHtmlStream(undefined, (html) => html)
+    afterShell.writer.write('<div id="root">')
+    vi.runAllTimers()
+    afterShell.writer.write('<p></p>')
+    afterShell.end('</div>')
     expect(vi.getTimerCount()).to.equal(0)
   } finally {
     vi.useRealTimers()
   }
 })
 
-test('synchronous writes wait for the reader once 64 KiB are staged, and arrive in order', async () => {
+test('a shell over 64 KiB waits for its turn, so that getShell() gets the whole root tag once', async () => {
+  const getShell = vi.fn((html: string) => html)
+  const htmlStream = createHtmlStream(undefined, getShell)
+  const payload = 'a'.repeat(66 * 1024)
+  const layout = 'b'.repeat(66 * 1024)
+  expect(htmlStream.writer.write('<div id="root" data-payload="')).to.equal(undefined)
+  expect(htmlStream.writer.write(payload)).to.equal(undefined)
+  expect(htmlStream.writer.write('">')).to.equal(undefined)
+  expect(htmlStream.writer.write(layout)).to.equal(undefined)
+  expect(getShell).not.toHaveBeenCalled()
+  await htmlStream.shellReady
+  expect(getShell).toHaveBeenCalledOnce()
+  expect(getShell.mock.calls[0]![0] === `<div id="root" data-payload="${payload}">${layout}`).to.equal(true)
+})
+
+test('after the shell, synchronous writes wait for the reader once 64 KiB of UTF-8 are queued', async () => {
+  const htmlStream = createHtmlStream(undefined, (html) => html)
+  htmlStream.writer.write('<div id="root">')
+  await htmlStream.shellReady
+  const reader = htmlStream.readable.getReader()
+  await reader.read()
+  // 16,500 bytes of UTF-8 in 5,500 UTF-16 code units
+  const wide = '文'.repeat(5500)
+  expect(htmlStream.writer.write(wide)).to.equal(undefined)
+  expect(htmlStream.writer.write(wide)).to.equal(undefined)
+  expect(htmlStream.writer.write(wide)).to.equal(undefined)
+  const drained = htmlStream.writer.write(wide)
+  expect(drained).toBeInstanceOf(Promise)
+  expect(await Promise.race([drained, 'pending'])).to.equal('pending')
+  expect((await reader.read()).value).toHaveLength(16500)
+  await drained
+  htmlStream.end('</div>')
+})
+
+test('a render that waits whenever write() asks it to reaches a slow reader whole and in order', async () => {
   const getShell = vi.fn((html: string) => html.replace('<div id="root">', '<div id="root" lang="en">'))
   const htmlStream = createHtmlStream(undefined, getShell)
   const chunk = (i: number) => String(i % 10).repeat(16 * 1024)
-  expect(htmlStream.writer.write('<div id="root">')).to.equal(undefined)
+  htmlStream.writer.write('<div id="root">')
+  await htmlStream.shellReady
   expect(htmlStream.writer.write(chunk(1))).to.equal(undefined)
   expect(htmlStream.writer.write(chunk(2))).to.equal(undefined)
   expect(htmlStream.writer.write(chunk(3))).to.equal(undefined)
   const drained = htmlStream.writer.write(chunk(4))
   expect(drained).toBeInstanceOf(Promise)
   expect(await Promise.race([drained, 'pending'])).to.equal('pending')
-  // The render goes on as Qwik's does: it waits whenever write() asks it to
   const render = (async () => {
     await drained
     for (let i = 5; i <= 40; i++) await htmlStream.writer.write(chunk(i))
