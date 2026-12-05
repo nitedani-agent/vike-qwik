@@ -1,8 +1,14 @@
 import { component$, Resource, useResource$ } from '@qwik.dev/core'
+import { usePageContext } from 'vike-qwik/usePageContext'
+import { hold } from './latch'
 import { Resolved } from './Resolved'
 
 export default component$(() => {
-  const slow = useResource$(() => new Promise<string>((resolve) => setTimeout(() => resolve('Resolved'), 1500)))
+  const isHeld = 'held' in usePageContext().urlParsed.search
+  const slow = useResource$(async () => {
+    await (isHeld ? hold() : new Promise((resolve) => setTimeout(resolve, 1500)))
+    return 'Resolved'
+  })
   return (
     <>
       <h1>Stream</h1>

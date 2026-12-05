@@ -311,23 +311,33 @@ function testDataIsolation(isStatic: boolean) {
 function testStream(isStatic: boolean) {
   test('+stream: what comes before a pending resource arrives before it resolves', async () => {
     if (!isStatic) {
-      const res = await fetch(getServerUrl() + '/stream')
-      const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
-      let html = ''
-      let beforeAt: number | undefined
-      let resolvedAt: number | undefined
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        html += value
-        if (beforeAt === undefined && html.includes('id="before"')) beforeAt = Date.now()
-        if (resolvedAt === undefined && html.includes('id="resolved"')) resolvedAt = Date.now()
+      // The server holds /stream?held's resource until /stream?release, see stream/latch
+      const release = () => fetch(getServerUrl() + '/stream?release')
+      // Should the HTML not stream, its response waits for the resource
+      const releaseTimer = setTimeout(release, 10_000)
+      try {
+        const res = await fetch(getServerUrl() + '/stream?held')
+        const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+        let html = ''
+        const readUntil = async (end: (html: string) => boolean) => {
+          while (!end(html)) {
+            const { done, value } = await reader.read()
+            if (done) return
+            html += value
+          }
+        }
+        await readUntil((html) => html.includes('id="before"'))
+        expect(html).to.include('<title>Stream</title>')
+        expect(html).to.not.include('id="resolved"')
+        await release()
+        await readUntil(() => false)
+        expect(html).to.include('id="resolved"')
+        expect(html).to.include('<script>document.title = "Stream resolved"</script>')
+        expect(html.trimEnd().endsWith('</html>')).to.equal(true)
+      } finally {
+        clearTimeout(releaseTimer)
+        await release()
       }
-      expect(html.indexOf('<title>Stream</title>')).to.be.above(0)
-      // The resource takes 1.5 s
-      expect(resolvedAt! - beforeAt!).to.be.above(1000)
-      expect(html).to.include('<script>document.title = "Stream resolved"</script>')
-      expect(html.trimEnd().endsWith('</html>')).to.equal(true)
     }
     await page.goto(getServerUrl() + '/stream')
     expect(await page.textContent('#resolved')).to.equal('Resolved')
