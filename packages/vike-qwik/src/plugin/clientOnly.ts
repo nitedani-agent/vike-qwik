@@ -1,5 +1,5 @@
-// <ClientOnly>'s children become a client$() QRL, which Qwik's optimizer removes from the server's code
-export { clientOnly, transformClientOnly, removeImports }
+// <ClientOnly>'s children become a QRL only the browser calls, which imports the modules only the children use
+export { clientOnly, transformClientOnly }
 
 import { parseSync, type Plugin } from 'vite'
 
@@ -9,37 +9,23 @@ const SCRIPT = /\.[cm]?[jt]sx?$/
 type Node = { type: string; start: number; end: number; [key: string]: any }
 type Edit = { start: number; end: number; text: string }
 
-function clientOnly(): [Plugin, Plugin] {
-  // What each server module imports only for its <ClientOnly> children
-  const clientOnlyImports = new Map<string, Set<string>>()
-  return [
-    {
-      name: 'vike-qwik:client-only',
-      // Before Qwik's optimizer
-      enforce: 'pre',
-      transform(code, id) {
-        const isServer = this.environment.config.consumer === 'server'
-        if (isServer) clientOnlyImports.delete(id)
-        const result = transformClientOnly(code, id)
-        if (!result) return
-        if (isServer && result.clientOnlyImports.size) clientOnlyImports.set(id, result.clientOnlyImports)
-        return { code: result.code, map: null }
-      },
+function clientOnly(): Plugin {
+  return {
+    name: 'vike-qwik:client-only',
+    // Before Qwik's optimizer
+    enforce: 'pre',
+    transform(code, id) {
+      const result = transformClientOnly(code, id)
+      if (result) return { code: result, map: null }
     },
-    {
-      name: 'vike-qwik:client-only-imports',
-      applyToEnvironment: (environment) => environment.config.consumer === 'server',
-      // Qwik's optimizer leaves the import of what it removed, without its bindings, e.g. import "./BrowserOnly"
-      transform(code, id) {
-        const sources = clientOnlyImports.get(id)
-        if (sources) return { code: removeImports(code, id, sources), map: null }
-      },
-    },
-  ]
+  }
 }
 
-/** Makes `<ClientOnly>children</ClientOnly>` `<ClientOnly _render$={client$(() => <>children</>)} />`; lists the imports only the children use */
-function transformClientOnly(code: string, id: string): { code: string; clientOnlyImports: Set<string> } | undefined {
+/**
+ * Makes `<ClientOnly>children</ClientOnly>` `<ClientOnly _render$={children$(() => <>children</>)} />`.
+ * The imports only the children use move into the QRL, as `import()`: Vite then loads their CSS with them, and the server's module graph has them for HMR.
+ */
+function transformClientOnly(code: string, id: string): string | undefined {
   const filename = id.split('?')[0]!
   if (!SCRIPT.test(filename) || !code.includes(SOURCE)) return
   const { program, errors } = parseSync(filename, code)
@@ -65,36 +51,53 @@ function transformClientOnly(code: string, id: string): { code: string; clientOn
     if (node.type === 'Identifier' || node.type === 'JSXIdentifier') identifiers.add(node.name)
     if (node.type === 'JSXElement' && isClientOnly(node.openingElement.name, names, namespaces, references)) elements.push(node)
   })
-  let client$ = 'client$'
-  for (let i = 1; identifiers.has(client$); i++) client$ = `client${i}$`
+  let children$ = 'children$'
+  for (let i = 1; identifiers.has(children$); i++) children$ = `children${i}$`
 
-  const edits: Edit[] = []
-  const childrenRanges: [number, number][] = []
+  const boundaries: { element: Node; range: [number, number]; imports: Node[] }[] = []
   for (const element of elements) {
     const { openingElement, closingElement, children } = element
     const childrenAttribute = (openingElement.attributes as Node[]).find((a) => a.type === 'JSXAttribute' && a.name.name === 'children')
-    if (children.some((child: Node) => !isBlank(child))) {
-      // <ClientOnly ...>children</ClientOnly> -> <ClientOnly ... _render$={client$(() => <>children</>)} />
-      edits.push({ start: openingElement.end - 1, end: openingElement.end, text: ` _render$={${client$}(() => <>` })
-      edits.push({ start: closingElement.start, end: closingElement.end, text: `</>)} />` })
-      childrenRanges.push([openingElement.end, closingElement.start])
-    } else if (childrenAttribute?.value) {
-      // children={expression} -> _render$={client$(() => expression)}
+    if (children.some((child: Node) => !isBlank(child))) boundaries.push({ element, range: [openingElement.end, closingElement.start], imports: [] })
+    else if (childrenAttribute?.value) {
       const { value } = childrenAttribute
       const expression = value.type === 'JSXExpressionContainer' ? value.expression : value
-      edits.push({ start: childrenAttribute.start, end: expression.start, text: `_render$={${client$}(() => ` })
-      edits.push({ start: expression.end, end: childrenAttribute.end, text: ')}' })
-      childrenRanges.push([expression.start, expression.end])
+      boundaries.push({ element, range: [expression.start, expression.end], imports: [] })
     }
   }
-  if (!edits.length) return
-  edits.push({ start: importEnd, end: importEnd, text: `${code[importEnd - 1] === ';' ? '' : ';'} import { client$${client$ === 'client$' ? '' : ` as ${client$}`} } from '${SOURCE}';` })
+  if (!boundaries.length) return
 
-  return { code: applyEdits(code, edits), clientOnlyImports: getClientOnlyImports(program, references, childrenRanges) }
+  const edits: Edit[] = []
+  for (const [declaration, uses] of getClientOnlyImports(program, references, boundaries)) {
+    edits.push({ start: declaration.start, end: declaration.end, text: '' })
+    // The innermost boundary around each use imports it: an outer boundary's binding would be a capture of the inner QRL
+    for (const use of uses) {
+      const boundary = boundaries.filter(({ range }) => range[0] <= use.start && use.end <= range[1]).at(-1)!
+      if (!boundary.imports.includes(declaration)) boundary.imports.push(declaration)
+    }
+  }
+  for (const { element, range, imports } of boundaries) {
+    const { openingElement, closingElement } = element
+    const [head, tail] = imports.length
+      ? [`async () => { const [${imports.map(getBindings).join(', ')}] = await Promise.all([${imports.map((d) => `import(${JSON.stringify(d.source.value)})`).join(', ')}]); return `, ' }']
+      : ['() => ', '']
+    if (range[0] === openingElement.end) {
+      // <ClientOnly ...>children</ClientOnly> -> <ClientOnly ... _render$={children$(() => <>children</>)} />
+      edits.push({ start: openingElement.end - 1, end: openingElement.end, text: ` _render$={${children$}(${head}<>` })
+      edits.push({ start: closingElement.start, end: closingElement.end, text: `</>${tail})} />` })
+    } else {
+      // children={expression} -> _render$={children$(() => expression)}
+      const childrenAttribute = (openingElement.attributes as Node[]).find((a) => a.type === 'JSXAttribute' && a.name.name === 'children')!
+      edits.push({ start: childrenAttribute.start, end: range[0], text: `_render$={${children$}(${head}` })
+      edits.push({ start: range[1], end: childrenAttribute.end, text: `${tail})}` })
+    }
+  }
+  edits.push({ start: importEnd, end: importEnd, text: `${code[importEnd - 1] === ';' ? '' : ';'} import { children$${children$ === 'children$' ? '' : ` as ${children$}`} } from '${SOURCE}';` })
+  return applyEdits(code, edits)
 }
 
-// The imports whose bindings only <ClientOnly>'s children use: the server's code then imports them only for their side effects
-function getClientOnlyImports(program: Node, references: Set<Node>, childrenRanges: [number, number][]): Set<string> {
+// The imports whose bindings only <ClientOnly>'s children use, with those uses
+function getClientOnlyImports(program: Node, references: Set<Node>, boundaries: { range: [number, number] }[]): Map<Node, Node[]> {
   const imports = new Map<string, Node>()
   const sideEffectImports = new Set<string>()
   for (const node of program.body as Node[]) {
@@ -102,28 +105,27 @@ function getClientOnlyImports(program: Node, references: Set<Node>, childrenRang
     if (!node.specifiers.length) sideEffectImports.add(node.source.value)
     for (const specifier of node.specifiers as Node[]) if (specifier.importKind !== 'type') imports.set(specifier.local.name, node)
   }
-  const usedInside = new Set<Node>()
-  const usedOutside = new Set<Node>()
+  const usedInside = new Map<Node, Node[]>()
+  const sourcesUsedOutside = new Set<string>(sideEffectImports)
   for (const node of references) {
     const declaration = imports.get(node.name)
     if (!declaration) continue
-    const isInside = childrenRanges.some(([start, end]) => start <= node.start && node.end <= end)
-    ;(isInside ? usedInside : usedOutside).add(declaration)
+    if (boundaries.some(({ range: [start, end] }) => start <= node.start && node.end <= end)) usedInside.set(declaration, [...(usedInside.get(declaration) ?? []), node])
+    else sourcesUsedOutside.add(declaration.source.value)
   }
-  const sources = new Set<string>()
-  for (const declaration of usedInside) if (!usedOutside.has(declaration)) sources.add(declaration.source.value)
-  for (const declaration of usedOutside) sources.delete(declaration.source.value)
-  for (const source of sideEffectImports) sources.delete(source)
-  return sources
+  for (const declaration of usedInside.keys()) if (sourcesUsedOutside.has(declaration.source.value)) usedInside.delete(declaration)
+  return usedInside
 }
 
-/** Removes the side-effect imports of `sources` */
-function removeImports(code: string, id: string, sources: Set<string>): string {
-  const { program } = parseSync(id.split('?')[0]!, code)
-  const edits = (program.body as Node[]).flatMap((node) =>
-    node.type === 'ImportDeclaration' && !node.specifiers.length && sources.has(node.source.value) ? [{ start: node.start, end: node.end, text: '' }] : [],
-  )
-  return applyEdits(code, edits)
+// `{ default: A, B, "C": D }` for `import A, { B, C as D }`, `N` for `import * as N`
+function getBindings(declaration: Node): string {
+  const properties = (declaration.specifiers as Node[]).flatMap(({ type, importKind, imported, local }) => {
+    if (importKind === 'type') return []
+    if (type === 'ImportNamespaceSpecifier') return [`...${local.name}`]
+    const name = type === 'ImportDefaultSpecifier' ? 'default' : getName(imported)
+    return [name === local.name ? name : `${JSON.stringify(name)}: ${local.name}`]
+  })
+  return properties.length === 1 && properties[0]!.startsWith('...') ? properties[0]!.slice(3) : `{ ${properties.join(', ')} }`
 }
 
 function isClientOnly(name: Node, names: Set<string>, namespaces: Set<string>, references: Set<Node>): boolean {

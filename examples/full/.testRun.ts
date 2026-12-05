@@ -409,11 +409,13 @@ function testClientOnly() {
     expect(html).to.not.include('browser-only">')
     await page.goto(getServerUrl() + '/client-only')
     const origin = new URL(getServerUrl()).origin
-    await autoRetry(async () => expect(await page.textContent('#browser-only')).to.equal(`Rendered at ${origin}, count 0`))
+    await autoRetry(async () => expect(await page.textContent('#browser-only')).to.equal(`Rendered at ${origin}, count 0, doubled 0`))
     expect(await page.locator('#fallback').count()).to.equal(0)
-    // The children read a signal of the page's
+    // The CSS only the children's module imports
+    expect(await getColor('#browser-only')).to.equal('rgb(135, 23, 67)')
+    // The children read a signal of the page's, and a value the page computes from it
     await page.click('#client-only-counter')
-    await autoRetry(async () => expect(await page.textContent('#browser-only')).to.equal(`Rendered at ${origin}, count 1`))
+    await autoRetry(async () => expect(await page.textContent('#browser-only')).to.equal(`Rendered at ${origin}, count 1, doubled 2`))
   })
 }
 
@@ -506,6 +508,16 @@ function testHmr() {
     expect(await fetchHtml('/')).to.include('>Welcome, edited</h1>')
     editFileRevert()
     await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Welcome'))
+  })
+  test("HMR: an edited module only <ClientOnly>'s children import updates without a reload", async () => {
+    await page.goto(getServerUrl() + '/client-only')
+    await autoRetry(async () => expect(await page.textContent('#browser-only')).to.include('Rendered at'))
+    await page.evaluate(() => ((window as any).__marker = 42))
+    editFile('./pages/(app)/client-only/BrowserOnly.tsx', (s) => s.replace('Rendered at', 'Edited at'))
+    await autoRetry(async () => expect(await page.textContent('#browser-only')).to.include('Edited at'))
+    expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)
+    editFileRevert()
+    await autoRetry(async () => expect(await page.textContent('#browser-only')).to.include('Rendered at'))
   })
 }
 

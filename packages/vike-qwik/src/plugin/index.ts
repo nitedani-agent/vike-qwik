@@ -8,12 +8,10 @@ import { serverFns } from './serverFns.js'
 import { views } from './views.js'
 
 async function vikeQwikPlugins(): Promise<Plugin[]> {
-  const [clientOnlyChildren, clientOnlyImports] = clientOnly()
   return [
     routerBoot(),
-    clientOnlyChildren,
+    clientOnly(),
     ...(await qwikBuild()),
-    clientOnlyImports,
     views(),
     serverFns(),
     {

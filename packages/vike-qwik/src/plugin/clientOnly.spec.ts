@@ -1,33 +1,46 @@
 import { expect, test } from 'vitest'
-import { removeImports, transformClientOnly } from './clientOnly.js'
+import { transformClientOnly } from './clientOnly.js'
 
-test('the children of a renamed or namespaced <ClientOnly> become client$(), keeping their lines', () => {
+// The modules the transformed code imports with import()
+const imported = (code: string | undefined) => [...(code ?? '').matchAll(/import\(("[^"]+")\)/g)].map((match) => JSON.parse(match[1]!))
+
+test('the children of a renamed or namespaced <ClientOnly> become children$(), keeping their lines', () => {
   const code = `import { ClientOnly as CO } from 'vike-qwik/ClientOnly'
 import * as NS from 'vike-qwik/ClientOnly'
 import Map from './Map'
 export default () => <><CO fallback={<p>Loading…</p>}>
   <Map />
 </CO><NS.ClientOnly>text {x}</NS.ClientOnly></>`
-  expect(transformClientOnly(code, '/pages/+Page.tsx?v=1')).toEqual({
-    code: `import { ClientOnly as CO } from 'vike-qwik/ClientOnly'
-import * as NS from 'vike-qwik/ClientOnly'; import { client$ } from 'vike-qwik/ClientOnly';
-import Map from './Map'
-export default () => <><CO fallback={<p>Loading…</p>} _render$={client$(() => <>
+  expect(transformClientOnly(code, '/pages/+Page.tsx?v=1')).toBe(`import { ClientOnly as CO } from 'vike-qwik/ClientOnly'
+import * as NS from 'vike-qwik/ClientOnly'; import { children$ } from 'vike-qwik/ClientOnly';
+
+export default () => <><CO fallback={<p>Loading…</p>} _render$={children$(async () => { const [{ "default": Map }] = await Promise.all([import("./Map")]); return <>
   <Map />
-</>)} /><NS.ClientOnly _render$={client$(() => <>text {x}</>)} /></>`,
-    clientOnlyImports: new Set(['./Map']),
-  })
+</> })} /><NS.ClientOnly _render$={children$(() => <>text {x}</>)} /></>`)
 })
 
-test('nested <ClientOnly>, children={...}, and a file declaring client$', () => {
+test('nested <ClientOnly>, children={...}, and a file declaring children$', () => {
   const code = `import { ClientOnly } from 'vike-qwik/ClientOnly'
-const client$ = 1
+const children$ = 1
 export default () => <><ClientOnly><A /><ClientOnly><B /></ClientOnly></ClientOnly><ClientOnly children={<C />} /><ClientOnly>
 </ClientOnly></>`
-  expect(transformClientOnly(code, 'Page.tsx')?.code).toBe(`import { ClientOnly } from 'vike-qwik/ClientOnly'; import { client$ as client1$ } from 'vike-qwik/ClientOnly';
-const client$ = 1
-export default () => <><ClientOnly _render$={client1$(() => <><A /><ClientOnly _render$={client1$(() => <><B /></>)} /></>)} /><ClientOnly _render$={client1$(() => <C />)} /><ClientOnly>
+  expect(transformClientOnly(code, 'Page.tsx')).toBe(`import { ClientOnly } from 'vike-qwik/ClientOnly'; import { children$ as children1$ } from 'vike-qwik/ClientOnly';
+const children$ = 1
+export default () => <><ClientOnly _render$={children1$(() => <><A /><ClientOnly _render$={children1$(() => <><B /></>)} /></>)} /><ClientOnly _render$={children1$(() => <C />)} /><ClientOnly>
 </ClientOnly></>`)
+})
+
+test('the innermost <ClientOnly> around a use imports it: default, named, renamed and namespace imports', () => {
+  const code = `import { ClientOnly } from 'vike-qwik/ClientOnly'
+import Map, { Pin as P } from './Map'
+import * as geo from './geo'
+import { Outer } from './Outer'
+export default () => <ClientOnly><Outer /><ClientOnly children={<Map><P at={geo.x} /></Map>} /></ClientOnly>`
+  expect(transformClientOnly(code, 'Page.tsx')).toBe(`import { ClientOnly } from 'vike-qwik/ClientOnly'; import { children$ } from 'vike-qwik/ClientOnly';
+
+
+
+export default () => <ClientOnly _render$={children$(async () => { const [{ Outer }] = await Promise.all([import("./Outer")]); return <><Outer /><ClientOnly _render$={children$(async () => { const [{ "default": Map, "Pin": P }, geo] = await Promise.all([import("./Map"), import("./geo")]); return <Map><P at={geo.x} /></Map> })} /></> })} />`)
 })
 
 test('only the imports whose bindings no code outside <ClientOnly> uses are client-only', () => {
@@ -40,7 +53,7 @@ import { D } from './D'
 import { type E } from './E'
 export { C }
 export default () => <ClientOnly fallback={shared}><A /><B /><C /><D />{e as E}</ClientOnly>`
-  expect(transformClientOnly(code, 'Page.tsx')?.clientOnlyImports).toEqual(new Set(['./A']))
+  expect(imported(transformClientOnly(code, 'Page.tsx'))).toEqual(['./A'])
   expect(transformClientOnly(code.replace('ClientOnly }', 'Other }'), 'Page.tsx')).toBe(undefined)
 })
 
@@ -54,7 +67,9 @@ class K { A = 1; static A() {} }
 const labels = { A: 'Widget' }
 A: for (;;) break A
 export default () => <><h1 A="x">{labels.A}</h1><ClientOnly><A />{B}</ClientOnly>{{ B }}</>`
-  expect(transformClientOnly(code, 'Page.tsx')?.clientOnlyImports).toEqual(new Set(['./A']))
+  const result = transformClientOnly(code, 'Page.tsx')
+  expect(imported(result)).toEqual(['./A'])
+  expect(result).toContain(`import { unused } from './unused'`)
 })
 
 test('a local binding shadowing <ClientOnly> or an import is neither', () => {
@@ -69,24 +84,13 @@ function local(A) {
 const f = ({ B } = {}) => { { var Deferred } return <Deferred>{B}</Deferred> }
 try {} catch ({ Deferred }) { <Deferred>x</Deferred> }
 export default () => <Deferred><A /><B /></Deferred>`
-  const result = transformClientOnly(code, 'Page.tsx')
-  expect(result?.code.split('\n').slice(4).join('\n')).toBe(`function local(A) {
+  expect(transformClientOnly(code, 'Page.tsx')?.split('\n').slice(2).join('\n')).toBe(`
+
+function local(A) {
   const Deferred = Shell
   return <Deferred><A /></Deferred>
 }
 const f = ({ B } = {}) => { { var Deferred } return <Deferred>{B}</Deferred> }
 try {} catch ({ Deferred }) { <Deferred>x</Deferred> }
-export default () => <Deferred _render$={client$(() => <><A /><B /></>)} />`)
-  expect(result?.clientOnlyImports).toEqual(new Set(['./A', './B']))
-})
-
-test('removeImports() removes only the side-effect imports of the given modules', () => {
-  const code = `import "./A";
-import "./B";
-import { x } from "./A";
-x();`
-  expect(removeImports(code, 'Page.tsx', new Set(['./A']))).toBe(`
-import "./B";
-import { x } from "./A";
-x();`)
+export default () => <Deferred _render$={children$(async () => { const [{ A }, { B }] = await Promise.all([import("./A"), import("./B")]); return <><A /><B /></> })} />`)
 })
