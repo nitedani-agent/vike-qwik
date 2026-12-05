@@ -89,12 +89,12 @@ It supports `@qwik.dev/core` `2.0.0-rc.5`, Vike 0.4.271+ and Vite 8.4.1+.
 - **`pageContext.cookies`**: `get(name)`, `getAll()`, `has(name)`, `set(name, value, options)` and `delete(name, options)`, in server hooks such as `guard()` and `data()`, and as `this.cookies` in `server$()`. While prerendering, which has no request, it reads no cookie, and `set()` and `delete()` throw.
 - **Head settings**: [`+title`](https://vike.dev/title), [`+description`](https://vike.dev/description), [`+lang`](https://vike.dev/lang), [`+image`](https://vike.dev/image), [`+viewport`](https://vike.dev/viewport), [`+favicon`](https://vike.dev/favicon), [`+Head`](https://vike.dev/Head), [`+htmlAttributes`](https://vike.dev/htmlAttributes), [`+bodyAttributes`](https://vike.dev/bodyAttributes), [`+rootAttributes`](https://vike.dev/rootAttributes), [`+headHtmlBegin`](https://vike.dev/headHtmlBegin), [`+headHtmlEnd`](https://vike.dev/headHtmlEnd), [`+bodyHtmlBegin`](https://vike.dev/bodyHtmlBegin) and [`+bodyHtmlEnd`](https://vike.dev/bodyHtmlEnd), as in `vike-react`.
   - On a client navigation, `title`, `description` and `lang` change once the new page shows. As on a first load, a page without a title or description has none, and a page without `lang` gets `"en"`.
-  - `+Head` is a plain function returning tags, not a `component$()`: it renders to static HTML.
-- **Streaming**: with [`+stream`](https://vike.dev/stream), the browser gets the HTML above a pending `useResource$()` while the resource loads. If `useConfig()` sets the title after the `<head>` is sent, a script at the end of the HTML applies it.
+  - `+Head` is a plain function returning tags or direct JSX (not a `component$()`): it renders to static HTML.
+- **Streaming**: with [`+stream`](https://vike.dev/stream), the browser gets the HTML above a pending `useResource$()` while the resource loads. If `useConfig()` sets the title after the `<head>` is sent, a script at the end of the HTML applies it. It applies to server-rendered pages: with `ssr: false`, the server sends an empty root, and `+onAfterRenderHtml` gets neither `pageHtmlString` nor `pageHtmlStream`.
 - **CSP**: with [`+csp`](https://vike.dev/csp), Qwik's scripts get the nonce.
 - `+qwik` takes Qwik's `preloader` and `experimental` options.
 
 ## Examples
 
 - [examples/minimal/](https://github.com/nitedani/vike-qwik/tree/main/examples/minimal): a page and a counter.
-- [examples/full/](https://github.com/nitedani/vike-qwik/tree/main/examples/full): the features above, with their end-to-end tests. `pnpm dev` and `pnpm preview` run them all on a server; `pnpm preview:static` serves the prerendered pages as a static host would, without `server$()` calls or HTTP streaming.
+- [examples/full/](https://github.com/nitedani/vike-qwik/tree/main/examples/full): routing, data, head settings, streaming, `<ClientOnly>`, CSP, `server$()`, cookies and prerendering, with end-to-end tests. `pnpm dev` and `pnpm preview` run them on a server; `pnpm preview:static` serves the prerendered pages as a static host would, without `server$()` calls or HTTP streaming.

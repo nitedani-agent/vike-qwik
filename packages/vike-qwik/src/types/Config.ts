@@ -42,11 +42,11 @@ declare global {
       rootAttributes?: TagAttributes | ((pageContext: PageContextServer_) => TagAttributes | undefined)
       /** `false` renders the page only in the browser. https://vike.dev/ssr */
       ssr?: boolean
-      /** Stream the HTML: the content before a pending `useResource$()` arrives before it resolves. https://vike.dev/stream */
+      /** Stream the HTML: the content before a pending `useResource$()` arrives before it resolves. Ignored with `ssr: false`. https://vike.dev/stream */
       stream?: boolean
       /** Runs on the server before the page renders to HTML. https://vike.dev/onBeforeRenderHtml */
       onBeforeRenderHtml?: ((pageContext: PageContextServer_) => void) | ImportString
-      /** Runs on the server after the page rendered to HTML: with `+stream: true`, once its shell is ready. https://vike.dev/onAfterRenderHtml */
+      /** Runs on the server after the page rendered to HTML: with `+stream: true`, once its shell is ready. With `ssr: false`, neither `pageHtmlString` nor `pageHtmlStream` is set. https://vike.dev/onAfterRenderHtml */
       onAfterRenderHtml?: ((pageContext: PageContextServer_) => void) | ImportString
       /** Runs in the browser before the page renders: on client navigation and for `ssr: false`. https://vike.dev/onBeforeRenderClient */
       onBeforeRenderClient?: ((pageContext: PageContextClient_) => void) | ImportString
