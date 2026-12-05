@@ -1,11 +1,25 @@
+import { server$ } from 'vike-qwik/server'
+
 // The e2e test holds the resource of /stream?held until it requests /stream?release, see +middleware
 const holds = new Set<() => void>()
 
-export function hold(): Promise<void> {
-  return new Promise((resolve) => holds.add(resolve))
-}
+// Called while the page renders: a client that disconnects lets go of its hold
+export const hold = server$(function () {
+  const signal = this.pageContext?.abortSignal
+  return new Promise<void>((resolve) => {
+    const release = () => {
+      holds.delete(release)
+      signal?.removeEventListener('abort', release)
+      resolve()
+    }
+    holds.add(release)
+    signal?.addEventListener('abort', release)
+  })
+})
 
-export function releaseHolds() {
-  for (const resolve of holds) resolve()
-  holds.clear()
+/** Returns how many holds it released */
+export function releaseHolds(): number {
+  const released = holds.size
+  for (const release of holds) release()
+  return released
 }

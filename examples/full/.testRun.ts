@@ -312,11 +312,11 @@ function testStream(isStatic: boolean) {
   test('+stream: what comes before a pending resource arrives before it resolves', async () => {
     if (!isStatic) {
       // The server holds /stream?held's resource until /stream?release, see stream/latch
-      const release = () => fetch(getServerUrl() + '/stream?release')
-      // Should the HTML not stream, its response waits for the resource
-      const releaseTimer = setTimeout(release, 10_000)
+      const release = async () => Number(await (await fetch(getServerUrl() + '/stream?release')).text())
+      let isReleased = false
       try {
-        const res = await fetch(getServerUrl() + '/stream?held')
+        // Should the HTML not stream, its response waits for the resource: the deadline fails the test
+        const res = await fetch(getServerUrl() + '/stream?held', { signal: AbortSignal.timeout(10_000) })
         const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
         let html = ''
         const readUntil = async (end: (html: string) => boolean) => {
@@ -329,14 +329,14 @@ function testStream(isStatic: boolean) {
         await readUntil((html) => html.includes('id="before"'))
         expect(html).to.include('<title>Stream</title>')
         expect(html).to.not.include('id="resolved"')
-        await release()
+        isReleased = true
+        expect(await release()).to.equal(1)
         await readUntil(() => false)
         expect(html).to.include('id="resolved"')
         expect(html).to.include('<script>document.title = "Stream resolved"</script>')
         expect(html.trimEnd().endsWith('</html>')).to.equal(true)
       } finally {
-        clearTimeout(releaseTimer)
-        await release()
+        if (!isReleased) await release()
       }
     }
     await page.goto(getServerUrl() + '/stream')
@@ -433,10 +433,8 @@ function testClientOnly() {
 function testServerFunctionsInBrowser(isDev: boolean) {
   test('server$(): a call reads and sets cookies, and streams an async generator', async () => {
     await page.goto(getServerUrl() + '/server-fn')
-    await autoRetry(async () => {
-      await page.click('#greet')
-      expect(await page.textContent('#greeting')).to.match(/^Hello Qwik, from the server \(visit \d+, Alice\)$/)
-    })
+    await clickWhenLoaded('#greet')
+    await autoRetry(async () => expect(await page.textContent('#greeting')).to.match(/^Hello Qwik, from the server \(visit \d+, Alice\)$/))
     const visits = Number(/visit (\d+)/.exec((await page.textContent('#greeting'))!)![1])
     await page.click('#greet')
     await autoRetry(async () => expect(await page.textContent('#greeting')).to.include(`(visit ${visits + 1}, Alice)`))
@@ -546,17 +544,17 @@ function testHmr() {
     await autoRetry(async () => expect(await page.textContent('#browser-only')).to.include('Rendered at'))
   })
   test('HMR: a page reached by client navigation after a server$() call updates without a reload', async () => {
-    // Looking the function up transforms every page for the browser and the server before the browser requests this one
+    await page.goto(getServerUrl() + '/')
+    await page.evaluate(() => ((window as any).__marker = 42))
+    await clickWhenLoaded('a[href="/untitled"]')
+    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Untitled'))
+    // Looking the function up transforms every page for the browser and the server, this one included
     const res = await fetch(getServerUrl() + '/server-fn?qfunc=unknown', {
       method: 'POST',
       body: GREET_ARGS,
       headers: { 'content-type': 'application/qwik-json', 'sec-fetch-site': 'same-origin', 'x-qrl': 'unknown' },
     })
     expect(res.status).to.equal(404)
-    await page.goto(getServerUrl() + '/')
-    await page.evaluate(() => ((window as any).__marker = 42))
-    await clickWhenLoaded('a[href="/untitled"]')
-    await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Untitled'))
     editFile('./pages/(app)/untitled/+Page.tsx', (s) => s.replace('<h1>Untitled</h1>', '<h1>Untitled, edited</h1>'))
     await autoRetry(async () => expect(await page.textContent('h1')).to.equal('Untitled, edited'))
     expect(await page.evaluate(() => (window as any).__marker)).to.equal(42)

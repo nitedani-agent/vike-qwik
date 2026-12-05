@@ -12,8 +12,7 @@ function sessionMiddleware(request: Request) {
 function streamReleaseMiddleware(request: Request) {
   const url = new URL(request.url)
   if (url.pathname !== '/stream' || !url.searchParams.has('release')) return
-  releaseHolds()
-  return new Response(null, { status: 204 })
+  return new Response(String(releaseHolds()))
 }
 
 declare global {
