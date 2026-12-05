@@ -403,13 +403,17 @@ function testRenderModes() {
 }
 
 function testClientOnly() {
-  test('<ClientOnly>: the server renders the fallback, the browser loads the browser-only module', async () => {
+  test("<ClientOnly>: the server renders the fallback without loading the children's module, the browser renders the children", async () => {
     const html = await fetchHtml('/client-only')
     expect(html).to.include('Loading the browser-only widget…')
     expect(html).to.not.include('browser-only">')
     await page.goto(getServerUrl() + '/client-only')
-    await autoRetry(async () => expect(await page.textContent('#browser-only')).to.equal('Rendered in a window with a width'))
+    const origin = new URL(getServerUrl()).origin
+    await autoRetry(async () => expect(await page.textContent('#browser-only')).to.equal(`Rendered at ${origin}, count 0`))
     expect(await page.locator('#fallback').count()).to.equal(0)
+    // The children read a signal of the page's
+    await page.click('#client-only-counter')
+    await autoRetry(async () => expect(await page.textContent('#browser-only')).to.equal(`Rendered at ${origin}, count 1`))
   })
 }
 
