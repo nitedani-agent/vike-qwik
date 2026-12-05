@@ -49,14 +49,14 @@ async function qwikBuild(): Promise<Plugin[]> {
   })
   wrapHook(qwikPlugin, 'configEnvironment', async (original, name: string, config: any, env) => {
     const result = (await original(name, config, env)) as any
-    // Qwik replaces the browser's conditions with ['min'] in production: keep Vite's, else the browser imports server code
+    // Qwik sets client conditions to ['min'] in production, skipping Vite's defaults; TODO: remove once https://github.com/QwikDev/qwik/issues/9690 is released
     if (name === 'client' && result?.resolve?.conditions) {
       const conditions = config.resolve?.conditions ?? defaultClientConditions
       return { ...result, resolve: { ...result.resolve, conditions: [...new Set([...result.resolve.conditions, ...conditions])] } }
     }
     return result
   })
-  // Qwik removes Vite's import analysis from the plugins, which loads the CSS of a dynamically imported page: it gets a copy
+  // Qwik splices Vite's import-analysis plugin out of config.plugins, dropping dynamic-import CSS; TODO: remove once https://github.com/QwikDev/qwik/issues/9691 is released
   wrapHook(qwikPlugin, 'configResolved', (original, config: ResolvedConfig) =>
     original({ ...config, plugins: [...config.plugins] } as ResolvedConfig),
   )
