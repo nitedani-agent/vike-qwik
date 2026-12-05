@@ -13,14 +13,22 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
   let pending = ''
   let flushTimer: ReturnType<typeof setTimeout> | undefined
   let drained: PromiseWithResolvers<void> | undefined
-  let cancelled = false
+  // Closed, errored, or cancelled by its reader: Qwik's next write() ends its render
+  let isDone = false
   const shellReady = Promise.withResolvers<void>()
-  const cancel = () => {
-    cancelled = true
+  const stop = (err: unknown) => {
+    isDone = true
     clearTimeout(flushTimer)
+    abortSignal?.removeEventListener('abort', onAbort)
     drained?.resolve()
+    shellReady.reject(err)
   }
-  abortSignal?.addEventListener('abort', cancel)
+  const fail = (err: unknown) => {
+    controller.error(err)
+    stop(err)
+  }
+  // Vike doesn't log an error that is its abortSignal's reason
+  const onAbort = () => fail(abortSignal!.reason)
   const readable = new ReadableStream<Uint8Array>(
     {
       start: (c) => void (controller = c),
@@ -28,10 +36,12 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
         drained?.resolve()
         drained = undefined
       },
-      cancel,
+      cancel: () => stop(new Error('[vike-qwik] The HTML stream was cancelled')),
     },
     new ByteLengthQueuingStrategy({ highWaterMark: 64 * 1024 }),
   )
+  if (abortSignal?.aborted) onAbort()
+  else abortSignal?.addEventListener('abort', onAbort)
   let isShell = true
   const flush = () => {
     flushTimer = undefined
@@ -43,25 +53,14 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
         return fail(err)
       }
     }
-    if (pending && !cancelled) controller.enqueue(encoder.encode(pending))
+    if (pending && !isDone) controller.enqueue(encoder.encode(pending))
     pending = ''
     shellReady.resolve()
-  }
-  const release = () => {
-    clearTimeout(flushTimer)
-    abortSignal?.removeEventListener('abort', cancel)
-  }
-  const fail = (err: unknown) => {
-    release()
-    shellReady.reject(err)
-    if (!cancelled) controller.error(err)
-    // Ends Qwik's render, see write()
-    cancel()
   }
   const writer: StreamWriter = {
     write(chunk) {
       // Ends Qwik's render: nobody reads it anymore
-      if (cancelled) throw new Error('[vike-qwik] The HTML stream was cancelled')
+      if (isDone) throw new Error('[vike-qwik] The HTML stream was cancelled')
       pending += chunk
       flushTimer ??= setTimeout(flush, 0)
       if ((controller.desiredSize ?? 0) > 0) return
@@ -74,10 +73,10 @@ function createHtmlStream(abortSignal: AbortSignal | undefined, getShell: (html:
     shellReady: shellReady.promise,
     /** Sends `tail` after the rest, and closes the stream */
     end(tail: string) {
-      release()
       pending += tail
       flush()
-      if (!cancelled) controller.close()
+      if (!isDone) controller.close()
+      stop(undefined)
     },
     fail,
   }
